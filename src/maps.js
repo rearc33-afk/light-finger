@@ -196,9 +196,40 @@ function voltage(k, D) {
   k.spawn = [[0, 18.5], [2, 19], [-2, 19], [0, 20]]; k.copSpawns = [[-32, 24], [32, 24], [-32, 30], [32, 30]]; k.quota = 38000;
 }
 
+function ledger(k, D) {
+  k.street([-30, -28, 30, 30], 12.1);
+  const W = 0xcfc6b4, P = 0xb7c4c0, S = 0x8d93a6;
+  k.floor(-18, -1, 18, 12, 'tile', 0xdcd3c4); k.floor(-18, -16, 18, -1, 'tile', 0xa3a6b2); k.floor(-6, 5, 6, 11.5, 'carpet', 0x2f5548); k.floor(0, -16, 12, -7, 'concrete', 0x7f828d); k.roof(-18, -16, 18, 12, 0xc4c0b8);
+  k.wall(-18, 12, 18, 12, W, [{ k: 'win', p: 7, w: 7 }, { k: 'gap', p: 18, w: 2.6 }, { k: 'win', p: 29, w: 7 }]); k.wall(-18, -16, -18, 12, W); k.wall(18, -16, 18, 12, W);
+  k.wall(-18, -16, 18, -16, W, [{ k: 'door', p: 33, w: 1.2, lock: 'pick', name: 'Rear exit' }]);
+  k.wall(-18, -1, 18, -1, P, [{ k: 'door', p: 3, w: 1.1, lock: 'pick', name: 'Staff hall' }, { k: 'door', p: 33, w: 1.1, lock: 'card', name: 'Cash room' }]);
+  k.wall(-18, -4, 0, -4, S, [{ k: 'door', p: 5, w: 1.1, lock: 'pick', name: 'Manager' }, { k: 'door', p: 14, w: 1.1, lock: 'pick', name: 'Security' }]); k.wall(-8, -16, -8, -4, S); k.wall(0, -16, 0, -4, S); k.wall(-8, -10, 0, -10, S, [{ k: 'door', p: 4, w: 1.1, name: 'Break room' }]);
+  k.wall(0, -7, 12, -7, 0x59606e, [{ k: 'door', p: 6, w: 1.6, lock: 'time', name: 'Bank vault' }]); k.wall(12, -16, 12, -1, S, [{ k: 'door', p: 11.5, w: 1.1, name: 'Cash room' }]);
+  k.staff.push([-18, -16, 18, -1.1], [-9, -0.9, 9, 1.4]);
+  k.box(0, 2, 17, 0.8, 1.1, 0x4a3a2e, { opaque: false }); k.box(0, 2, 17.1, 0.9, 0.05, 0xe9e0c8, { y: 1.1, solid: false }); for (const x of [-6, -2, 2, 6]) { k.box(x + 2, 2, 0.06, 0.7, 0.8, 0x9fd8e8, { y: 1.15, glass: true, solid: false }); }
+  for (const x of [-5, 0, 5]) k.add({ type: 'till', x, y: 1.28, z: 2, face: 'n', name: 'Teller drawer', val: 1700 });
+  for (const [x, z] of [[-14, 5], [14, 5]]) { k.box(x, z, 2, 1, 0.76, 0x7b5a3e, { opaque: false }); k.deco(x, 0.98, z, 0.5, 0.34, 0.05, 0x1c1f29); } k.pocket(-13.4, 0.84, 5, 'Fountain pen', 420, 'card'); k.pocket(14.6, 0.84, 5, 'Work phone', 520, 'phone');
+  for (const x of [-3, 0, 3]) k.box(x, 6.5, 0.12, 0.12, 0.95, 0xd8b25a, { opaque: false }); k.plant(-16.8, 11); k.plant(16.8, 11); k.plant(-2.6, 11.2); k.plant(2.6, 11.2); for (const x of [-10, 10]) k.box(x, 9, 0.9, 0.9, 3.4, 0xe4dccb);
+  k.sign('FIRST LEDGER BANK', 0, 4.1, 12.25, 11, 1.2, { bg: '#14382c', fg: '#f3d9a0', glow: true }); k.sign('STAFF ONLY', -15, 2.55, -0.87, 1.3, 0.28, { bg: '#ff4438', fg: '#fff' }); k.sign('VAULT', 6, 2.6, -6.87, 1.2, 0.3);
+  k.box(-13, -14.6, 2.4, 0.9, 0.76, 0x7b5a3e, { opaque: false }); k.add({ type: 'hack', x: -13, y: 1, z: -14.6, name: 'Vault time lock', target: 'Bank vault', total: 40 }); k.plant(-17.3, -15.2); k.box(-17.3, -9, 0.7, 2.4, 0.8, 0x7b5a3e, { opaque: false }); k.pocket(-17.3, 0.9, -8.4, 'Gold lighter', 1300, 'watch');
+  k.desk(-1.5, -4.6, 2.4, 0.7); k.add({ type: 'console', x: -1.9, y: 1, z: -4.7, name: 'Camera recorder', flip: true }); k.box(-7.2, -15, 1, 1.2, 0.8, 0x6b7080, { opaque: false }); k.box(-3, -13.5, 1.6, 1, 0.76, 0xe9e4da, { opaque: false }); k.pocket(-3, 0.84, -13.4, 'Lottery syndicate jar', 900, 'tin');
+  const c = k.pick([[-17.3, 0.86, -9.6], [-7.2, 0.86, -14.9], [-3.4, 0.82, -13.7]]); k.add({ type: 'keycard', x: c[0], y: c[1], z: c[2], name: 'Staff keycard' });
+  for (const [x, z] of [[1.4, -9], [1.4, -11.5], [1.4, -14], [3.6, -15]]) k.bag(x, z, 'Vault cash', 6500, 'cash'); for (const [x, z] of [[10.6, -9], [10.6, -11.5], [10.6, -14]]) k.bag(x, z, 'Gold bars', 9500, 'gold'); const s = k.safe(7.4, -15.3, 's', 'Deposit safe'); k.bag(7.1, -14.1, 'Safe-deposit jewels', 16000, 'gem', s); k.box(6, -11.5, 1.6, 3, 0.9, 0x6b7080, { opaque: false });
+  k.rack(17.4, -9, 0.8, 5); k.bag(13.2, -13.5, 'ATM refill cash', 5200, 'cash'); k.bag(13.2, -8.5, 'ATM refill cash', 5200, 'cash'); k.crate(17, -15, 0.9); k.add({ type: 'fuse', x: 18.2, y: 1.4, z: -10, face: 'e', name: 'Fuse box' });
+  k.cam(-17.6, 11.6, -4, 4); k.cam(17.6, 11.6, 4, 4); k.cam(-17.6, -1.4, 0, -2.5, 0.3); k.cam(11.6, -4.6, 3, -3.6, 0.5); k.cam(0.4, -15.6, 7, -10); k.cam(17.6, -1.4, 14.5, -9, 0.3);
+  k.npc('clerk', [[-3.5, 0.5]], { face: [-3.5, 8] }); k.npc('clerk', [[3.5, 0.5]], { face: [3.5, 8] }); k.npc('civ', [[0, 7.5], [-4, 4.2], [8, 7]]); k.npc('civ', [[5, 3.9], [-7, 8], [12, 8]]); k.npc('civ', [[-12, 8], [-1, 3.9], [7, 10]]); k.npc('civ', [[-24, 14], [24, 14]]); k.npc('civ', [[14, 7], [2, 4.2], [-13, 7]]);
+  k.npc('guard', [[0, 10], [13, 9], [13, 3], [-13, 3], [-13, 9]]); k.npc('guard', [[-15, 0.4], [-15, -2.5], [8, -2.5], [6, -5], [-10, -2.5]]); k.npc('guard', [[14.5, -4], [14.8, -12], [10, -4.5], [3, -3.5]]); k.npc('guard', [[-13, -7], [-13, -12], [-13, -2.5], [2, -2.5]]);
+  if (D.guards > 0) k.npc('guard', [[20.5, 6], [20.5, -18], [-20.5, -18], [-20.5, 6]]); if (D.guards > 1) k.npc('guard', [[-4, -8], [-4, -12], [-4, -2.5], [9, -2.5]]);
+  k.van(23, -22.5, 23, -18.2); k.car(-14, 19, 0x2b2d36); k.car(10, 19, 0xb0522d); k.car(0, 25, 0xdfe3e6); k.box(3, -17.2, 2, 1.1, 1.3, 0x2f7549);
+  k.lamp(-20, 13); k.lamp(20, 13); k.light(-9, 3, 6, 0xfff0d8, 28, 17); k.light(9, 3, 6, 0xfff0d8, 28, 17); k.light(6, 3, -11.5, 0xe6f0ff, 18, 11); k.light(-13, 3, -9, 0xffd9a0, 16, 10); k.light(-3, 3, -5, 0xcfe0ff, 14, 11); k.light(14, 3, -8, 0xcfe0ff, 14, 10);
+  for (const x of [-14, -7, 0, 7, 14]) for (const z of [1, 5, 9]) k.panel(x, z, 1.2, 0.4); for (const [x, z] of [[-12, -2.5], [-3, -2.5], [6, -4.5], [-13, -10], [-4, -7], [-4, -13], [4, -11], [9, -11], [15, -6], [15, -12]]) k.panel(x, z);
+  k.spawn = [[0, 16], [2, 16.5], [-2, 16.5], [0, 17.5]]; k.copSpawns = [[-28, 21], [28, 21], [-28, 27], [28, 27]]; k.quota = 45000;
+}
+
 export const MAPS = {
   owl: { name: 'Owl & Sons', kind: 'Corner store', build: owl, quota: 6000, size: 'Small', tip: 'One tired guard, two tills and an office safe. The back door is on the alley side.' },
   halden: { name: 'Halden & Vey', kind: 'Jeweller', build: halden, quota: 22000, size: 'Medium', tip: 'Find a staff keycard to get in the vault. Smashing glass is loud; cutting it is not.' },
   voltage: { name: 'Voltage', kind: 'Electronics warehouse', build: voltage, quota: 38000, size: 'Large', tip: 'Big floor, heavy bags. The cage behind the shop holds the real money.' },
+  ledger: { name: 'First Ledger', kind: 'Bank', build: ledger, quota: 45000, size: 'Large', tip: 'The vault is on a time lock. Hack it from the manager\'s office, or put a drill on the door and hold out.' },
 };
 export function buildMap(id, seed, diff) { const k = new Kit(seed); MAPS[id].build(k, diff); return k; }

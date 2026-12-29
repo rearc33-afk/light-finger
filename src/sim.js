@@ -5,19 +5,22 @@ import { clamp, dist, yawTo, angDiff, rng, segBox } from './util.js';
 
 export const F = { MASK: 1, CROUCH: 2, SPRINT: 4, ILLICIT: 8, BAG: 16, DOWN: 32, ARMED: 64, MOVE: 128, BODY: 256, STILL: 512 };
 export const ST = { IDLE: 0, LOOK: 1, CALL: 2, FIGHT: 3, DOWN: 4, KNEEL: 5, TIED: 6, FLEE: 7, SLEEP: 8, GONE: 9 };
-const armed = (n) => n.type === 'guard' || n.type === 'cop' || n.type === 'heavy';
-const HP = { guard: 80, cop: 100, heavy: 270, civ: 60, clerk: 60 };
+export const LAW = new Set(['cop', 'heavy', 'shield']);
+const armed = (n) => n.type === 'guard' || LAW.has(n.type);
+const HP = { guard: 80, cop: 100, heavy: 270, shield: 130, civ: 60, clerk: 60 };
 
 export class Sim {
   constructor(g) {
     this.g = g; this.nav = new Nav(g.map); this.t = 0; this.heat = 0; this.heatT = -99; this.radios = 0; this.policeT = 0; this.spawnT = 0; this.waveN = 0; this.exitT = 0; this.r = rng(g.seed + 7); this.stepT = 0; this.jamT = 0; this.lightT = 0; this.over = false; this.camCall = 0;
-    this.maxRadios = g.diff.radios + ([...g.players.values()].some((p) => p.perks.includes('smoothvoice')) ? 1 : 0);
+    this.maxRadios = g.diff.radios; this.phase = 0; this.phaseT = 0; this.wave = 0; this.timers = [];
     for (const n of g.npcs.values()) this.init(n);
   }
-  init(n) { Object.assign(n, { hp: HP[n.type], pi: 0, wait: this.r() * 2, pth: null, see: {}, last: null, timer: 0, burst: 0, shotT: 1, home: n.path?.[0], thinkT: this.r() * 0.5, bark: 0, goal: null }); if (n.type === 'cop' || n.type === 'heavy') n.st = ST.FIGHT; }
+  init(n) { Object.assign(n, { hp: HP[n.type], pi: 0, wait: this.r() * 2, pth: null, see: {}, last: null, timer: 0, burst: 0, shotT: 1, home: n.path?.[0], thinkT: this.r() * 0.5, bark: 0, goal: null }); if (LAW.has(n.type)) n.st = ST.FIGHT; }
   perk(p, k) { return p.perks.includes(k); }
+  any(k) { for (const p of this.g.players.values()) if (this.perk(p, k)) return true; return false; }
+  two(p, k, a, b) { return this.perk(p, k + '+') ? b : this.perk(p, k) ? a : 1; }
   say(text, k = 'info') { this.g.emit({ e: 'say', text, k }); }
-  slowCall() { return [...this.g.players.values()].some((p) => this.perk(p, 'vanish')) ? 2 : 1; }
+  slowCall() { return this.any('vanish+') ? 2 : this.any('vanish') ? 1.5 : 1; }
 
   clearLine(ax, ay, az, bx, by, bz) {
     for (const c of this.g.map.cols) if (c.opq && !c.off && segBox(ax, ay, az, bx, by, bz, c) >= 0) return false;
@@ -33,7 +36,7 @@ export class Sim {
   // How wrong does this player look right now? 0 means an ordinary customer.
   offence(p) {
     if (p.fl & F.DOWN) return 0; if (p.fl & F.MASK) return 1.25; if (p.fl & F.ILLICIT) return 1; if (p.fl & (F.BAG | F.BODY)) return 1;
-    if (this.inStaff(p)) return this.perk(p, 'regular') ? 0.36 : 0.6; return 0;
+    if (this.inStaff(p)) return this.perk(p, 'smoothtalk+') ? 0.36 : 0.6; return 0;
   }
 
   step(dt) {
@@ -44,7 +47,29 @@ export class Sim {
     if (!g.alarm && this.t - this.heatT > 12 && this.heat > 0) this.heat = Math.max(0, this.heat - dt * 0.7);
     for (const n of g.npcs.values()) this.npc(n, dt);
     if (!g.alarm) { this.cameras(dt); this.footsteps(dt); } else this.police(dt);
-    this.doors(); this.finish(dt);
+    this.doors(); this.machines(dt); this.gear(dt); this.finish(dt);
+  }
+  // Drills and hacks count down, jam, and make noise until someone restarts them.
+  machines(dt) {
+    const g = this.g; for (const it of g.map.inter) {
+      const d = it.dr; if (!d) continue; if (it.unl || (it.taken && it.type === 'safe')) { g.emit({ e: 'drilldone', id: it.id }); continue; }
+      if (d.jam) { if (d.auto && (d.fixT -= dt) <= 0) g.emit({ e: 'jam', id: it.id, on: 0 }); continue; }
+      if (d.kind === 'drill' && (d.noiseT = (d.noiseT || 0) - dt) <= 0) { d.noiseT = 2; this.noise(it.x, it.z, 8); }
+      if (d.t <= 0) { g.emit({ e: 'drilldone', id: it.id }); if (it.type === 'hack') { const o = g.map.inter.find((q) => q.type === 'door' && q.name === it.target); if (!o.unl) g.emit({ e: 'door', id: o.id, open: 1, unl: 1 }); } else if (it.type === 'door') g.emit({ e: 'door', id: it.id, open: 1, unl: 1 }); else g.emit({ e: 'safe', id: it.id }); continue; }
+      if (d.t > 3 && d.t < d.total - 4 && this.r() < dt * d.risk) { d.fixT = 3; g.emit({ e: 'jam', id: it.id, on: 1 }); }
+    }
+  }
+  startMachine(p, it, total) { const it2 = it; this.g.emit({ e: 'drill', id: it2.id, kind: it.type === 'hack' ? 'hack' : 'drill', t: Math.round(total * this.two(p, 'drill', 0.8, 0.6)), risk: this.perk(p, 'kick') ? 0.02 : 0.04, auto: this.perk(p, 'kick+') ? 1 : 0 }); }
+  gear(dt) {
+    const g = this.g; for (const t of [...this.timers]) if ((t.t -= dt) <= 0) { this.timers.splice(this.timers.indexOf(t), 1); this.boom(t.x, t.z, t.r, 240, t.by); }
+    if (!g.alarm) return; for (const q of [...g.gear.values()]) {
+      if (q.type === 'mines') { for (const n of g.npcs.values()) if (LAW.has(n.type) && n.st === ST.FIGHT && dist(n, q) < 1.7) { g.emit({ e: 'geargone', gid: q.gid }); this.boom(q.x, q.z, q.r, 260, q.by); break; } }
+      else if (q.type === 'sentry' && q.uses > 0 && (q.fireT = (q.fireT || 0) - dt) <= 0) { let b = null, bd = 17; for (const n of g.npcs.values()) if (n.st === ST.FIGHT && dist(n, q) < bd && this.clearLine(q.x, 0.9, q.z, n.x, 1.2, n.z)) { b = n; bd = dist(n, q); } q.fireT = b ? 0.24 : 0.4; if (b) { g.emit({ e: 'sshot', gid: q.gid, id: b.id }); this.hurt(b, 20, q); if (q.uses <= 0) this.say('A sentry ran dry.', 'warn'); } }
+    }
+  }
+  boom(x, z, rad, dmg, by) {
+    const g = this.g; g.emit({ e: 'boom', x, z, r: rad }); for (const n of [...g.npcs.values()]) { if (n.st === ST.DOWN || n.st === ST.GONE || n.by) continue; const d = Math.hypot(n.x - x, n.z - z); if (d < rad && this.clearLine(x, 0.8, z, n.x, 1.2, n.z)) this.hurt(n, dmg * (1 - 0.6 * d / rad), { x, z }); }
+    for (const c of g.map.inter) if (c.type === 'case' && !c.taken && !c.smash && Math.hypot(c.x - x, c.z - z) < rad) g.emit({ e: 'smash', id: c.id }); this.noise(x, z, 60, true);
   }
   footsteps(dt) {
     if ((this.stepT -= dt) > 0) return; this.stepT = 0.45;
@@ -66,14 +91,14 @@ export class Sim {
     let best = null, bd = 30; for (const q of this.g.npcs.values()) if (q.type === 'guard' && q.st <= ST.LOOK) { const d = dist(q, p); if (d < bd) { bd = d; best = q; } } if (best && best !== n) this.investigate(best, p.x, p.z, 'On my way.');
     if (this.heat >= 100) this.alarm('Staff called the police on a shoplifter');
   }
-  alarm(why) { const g = this.g; if (g.alarm) return; this.policeT = g.diff.police; g.emit({ e: 'alarm', why, t: this.policeT }); for (const n of g.npcs.values()) { if (n.type === 'guard' && n.st < ST.DOWN) { n.st = ST.FIGHT; n.pth = null; } else if (!armed(n) && n.st < ST.DOWN) { n.st = ST.FLEE; n.timer = 99; n.pth = null; } n.radio = 0; } }
+  alarm(why) { const g = this.g; if (g.alarm) return; const held = this.any('hostage') ? Math.min(30, 6 * [...g.npcs.values()].filter((n) => n.st === ST.TIED).length) : 0; this.policeT = g.diff.police + (g.assets.includes('slow') ? 30 : 0) + held; g.emit({ e: 'alarm', why, t: this.policeT }); for (const n of g.npcs.values()) { if (n.type === 'guard' && n.st < ST.DOWN) { n.st = ST.FIGHT; n.pth = null; } else if (!armed(n) && n.st < ST.DOWN) { n.st = ST.FLEE; n.timer = 99; n.pth = null; } n.radio = 0; } }
 
   notice(n, dt) { // Fill or drain this person's awareness of each player.
     const g = this.g, guard = n.type === 'guard', range = (guard ? 17 : 11) * (g.lightsOff ? 0.6 : 1), cos = guard ? 0.5 : 0.42; let top = 0, who = null;
     for (const p of g.players.values()) {
       let v = n.see[p.id] || 0; const off = this.offence(p);
       const d = off > 0 && !(p.fl & F.DOWN) ? this.canSee(n.x, 1.62, n.z, n.yaw, range, cos, p) : 0;
-      if (d) { v += dt * off * g.diff.detect * (0.3 + 1.7 * (1 - d / range)) * (guard ? 1 : 0.75) * (p.fl & F.CROUCH ? (this.perk(p, 'lowprofile') ? 0.52 : 0.75) : 1) * (this.heat > 50 ? 1.25 : 1); if (v > 0.4) n.last = { x: p.x, z: p.z }; } else v -= dt * 0.22;
+      if (d) { v += dt * off * g.diff.detect * (0.3 + 1.7 * (1 - d / range)) * (guard ? 1 : 0.75) * (p.fl & F.CROUCH ? 0.75 * this.two(p, 'lowprofile', 0.85, 0.7) : 1) * (this.heat > 50 ? 1.25 : 1); if (v > 0.4) n.last = { x: p.x, z: p.z }; } else v -= dt * 0.22;
       n.see[p.id] = v = clamp(v, 0, 1); if (v > top) { top = v; who = p; }
     }
     n.al = top; n.tgt = who?.id; if (!who) return;
@@ -95,7 +120,7 @@ export class Sim {
 
   npc(n, dt) {
     const g = this.g; n.sp = 0;
-    if (n.radio > 0) { n.radio -= dt; if (n.radio <= 0) { n.radio = 0; this.alarm('A guard missed a radio check'); } }
+    if (n.radio > 0 && !g.ecm) { n.radio -= dt; if (n.radio <= 0) { n.radio = 0; this.alarm('A guard missed a pager'); } }
     if (n.st === ST.DOWN || n.st === ST.TIED || n.st === ST.GONE) { n.al = 0; return; }
     if (n.st === ST.SLEEP) { n.al = 0; if ((n.timer -= dt) <= 0 && !n.by) { n.st = ST.IDLE; this.investigate(n, n.x, n.z, 'Ugh... what happened?'); } return; }
     if (n.st < ST.FIGHT) { this.notice(n, dt); if ((n.thinkT -= dt) <= 0) { n.thinkT = 0.5; if (n.st < ST.CALL) this.bodies(n); } }
@@ -111,12 +136,12 @@ export class Sim {
         if (!n.pth && dist(n, n.last) > 1.6 && !n.arrived) this.go(n, n.last.x, n.last.z);
         if (n.pth && !this.walk(n, 2.3, dt)) break; n.pth = null; n.arrived = true; n.yaw += Math.sin(this.t * 1.6) * dt * 1.5; if ((n.timer -= dt) <= 0) { n.st = ST.IDLE; n.arrived = false; n.wait = 0; } break;
       }
-      case ST.CALL: { if (n.last) this.turn(n, yawTo(n.x, n.z, n.last.x, n.last.z), dt); if ((n.timer -= dt) <= 0) this.alarm(n.why || 'Security raised the alarm'); break; }
+      case ST.CALL: { if (n.last) this.turn(n, yawTo(n.x, n.z, n.last.x, n.last.z), dt); if (!g.ecm && (n.timer -= dt) <= 0) this.alarm(n.why || 'Security raised the alarm'); break; }
       case ST.FLEE: {
         if (!n.pth && !n.ran) { const s = [...g.map.copSpawns].sort((a, b) => Math.hypot(a[0] - n.x, a[1] - n.z) - Math.hypot(b[0] - n.x, b[1] - n.z))[0]; this.go(n, ...s); n.ran = true; }
-        const end = this.walk(n, 3.7, dt); if (!g.alarm && (n.timer -= dt) <= 0) { this.alarm('A witness called the police'); } if (end) { n.pth = null; if (g.alarm) { n.st = ST.GONE; } } break;
+        const end = this.walk(n, 3.7, dt); if (!g.alarm && !g.ecm && (n.timer -= dt) <= 0) { this.alarm('A witness called the police'); } if (end) { n.pth = null; if (g.alarm) { n.st = ST.GONE; } } break;
       }
-      case ST.KNEEL: if (!g.alarm && (n.timer -= dt) <= 0) { n.st = ST.IDLE; n.ran = false; this.panic(n); } break;
+      case ST.KNEEL: if (!g.alarm && (n.timer -= dt) <= 0) { n.st = ST.IDLE; n.ran = false; n.type === 'guard' ? this.startCall(n, 'A hostage guard broke free') : this.panic(n); } break;
       case ST.FIGHT: this.fight(n, dt); break;
     }
   }
@@ -124,28 +149,30 @@ export class Sim {
     const g = this.g; let t = null, bd = 1e9; for (const p of g.players.values()) { if (p.fl & F.DOWN) continue; const d = dist(p, n); if (d < bd) { bd = d; t = p; } } if (!t) return;
     n.tgt = t.id; n.al = 1; const top = t.y + (t.fl & F.CROUCH ? 0.9 : 1.45), see = bd < 26 && this.clearLine(n.x, 1.5, n.z, t.x, top, t.z);
     if (see) {
-      this.turn(n, yawTo(n.x, n.z, t.x, t.z), dt, 9); n.last = { x: t.x, z: t.z }; if (bd > (n.type === 'heavy' ? 6 : 10)) { if (!n.pth || (n.thinkT -= dt) <= 0) { n.thinkT = 0.8 + this.r() * 0.4; this.go(n, t.x, t.z); } this.walk(n, n.type === 'heavy' ? 1.7 : 2.4, dt, false); } else n.pth = null;
+      this.turn(n, yawTo(n.x, n.z, t.x, t.z), dt, 9); n.last = { x: t.x, z: t.z }; if (bd > (n.type === 'heavy' ? 6 : n.type === 'shield' ? 4.5 : 10)) { if (!n.pth || (n.thinkT -= dt) <= 0) { n.thinkT = 0.8 + this.r() * 0.4; this.go(n, t.x, t.z); } this.walk(n, n.type === 'heavy' ? 1.7 : n.type === 'shield' ? 1.6 : 2.4, dt, false); } else n.pth = null;
       if ((n.shotT -= dt) <= 0) { if (n.burst <= 0) n.burst = n.type === 'cop' ? 4 : n.type === 'heavy' ? 1 : 2; n.burst--; n.shotT = n.burst > 0 ? 0.13 : 0.9 + this.r() * 0.9; const hit = this.r() < 0.44 * g.diff.aim * (1 - bd / 34) * (t.fl & F.MOVE ? 0.65 : 1) * (t.fl & F.CROUCH ? 0.8 : 1) * (g.lightsOff ? 0.6 : 1); g.emit({ e: 'nshot', id: n.id, pid: t.id, hit: hit ? 1 : 0, dmg: hit ? Math.round((n.type === 'heavy' ? 22 : 7) * (0.8 + this.r() * 0.4)) : 0 }); }
-    } else { n.shotT = Math.max(n.shotT, 0.35); if ((n.thinkT -= dt) <= 0 || !n.pth) { n.thinkT = 1 + this.r() * 0.6; this.go(n, t.x, t.z); } this.walk(n, n.type === 'heavy' ? 2.1 : 3.4, dt); }
+    } else { n.shotT = Math.max(n.shotT, 0.35); if ((n.thinkT -= dt) <= 0 || !n.pth) { n.thinkT = 1 + this.r() * 0.6; this.go(n, t.x, t.z); } this.walk(n, n.type === 'heavy' ? 2.1 : n.type === 'shield' ? 2.6 : 3.4, dt); }
     for (const o of g.npcs.values()) if (o !== n && o.st === ST.FIGHT) { const dx = n.x - o.x, dz = n.z - o.z, d = Math.hypot(dx, dz); if (d < 0.7 && d > 0.01) { const x = n.x + dx / d * dt, z = n.z + dz / d * dt, N = this.nav; if (!N.g[Math.floor((z - N.z0) / 0.4) * N.w + Math.floor((x - N.x0) / 0.4)]) { n.x = x; n.z = z; } } }
   }
   cameras(dt) {
     const g = this.g; for (const c of g.map.cams) {
       c.al ??= 0; c.see ??= {}; if (c.dead || g.camsOff) { c.al = 0; c.see = {}; continue; } const yaw = c.yaw + Math.sin(g.time * 0.45 + c.phase) * c.sweep; let top = 0, who = null;
-      for (const p of g.players.values()) { let v = c.see[p.id] || 0; const off = this.offence(p), d = off ? this.canSee(c.x, c.y, c.z, yaw, 14, 0.8, p) : 0; v += d ? dt * off * g.diff.detect * (0.25 + 0.9 * (1 - d / 14)) * (p.fl & F.CROUCH && this.perk(p, 'lowprofile') ? 0.7 : 1) : -dt * 0.25; c.see[p.id] = v = clamp(v, 0, 1); if (v > top) { top = v; who = p; } }
+      for (const p of g.players.values()) { let v = c.see[p.id] || 0; const off = this.offence(p), d = off ? this.canSee(c.x, c.y, c.z, yaw, 14, 0.8, p) : 0; v += d ? dt * off * g.diff.detect * (0.25 + 0.9 * (1 - d / 14)) * (p.fl & F.CROUCH ? this.two(p, 'lowprofile', 0.85, 0.7) : 1) : -dt * 0.25; c.see[p.id] = v = clamp(v, 0, 1); if (v > top) { top = v; who = p; } }
       for (const b of g.npcs.values()) if (b.st === ST.DOWN && !b.by && Math.hypot(b.x - c.x, b.z - c.z) < 12) { const dx = b.x - c.x, dz = b.z - c.z, d = Math.hypot(dx, dz) || 1; if ((-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d > 0.8 && this.clearLine(c.x, c.y, c.z, b.x, 0.3, b.z)) { c.body = (c.body || 0) + dt * 0.35; top = Math.max(top, c.body); if (c.body >= 1) return this.alarm('A camera caught a body on the floor'); } }
       c.al = top; c.tgt = who?.id; if (who && top >= 1) { if (who.fl & (F.MASK | F.BAG | F.BODY)) return this.alarm('A camera caught you on tape'); c.see[who.id] = 0; this.strike(who, null, 28); this.say('Camera operator: someone check that customer.', 'warn'); }
     }
   }
+  // After the countdown: assault, lull, assault... each wave a little bigger.
   police(dt) {
-    const g = this.g; if (this.policeT > 0) { this.policeT -= dt; if (this.policeT <= 0) this.say('Police on scene. Get the loot out!', 'bad'); return; } if ((this.spawnT -= dt) > 0) return; this.spawnT = 3.2;
-    let live = 0; for (const n of g.npcs.values()) if ((n.type === 'cop' || n.type === 'heavy') && n.st === ST.FIGHT) live++; if (live >= g.diff.cops + (g.players.size - 1) * 2) return;
-    this.waveN++; const s = g.map.copSpawns[Math.floor(this.r() * g.map.copSpawns.length)], id = g.nextNpc++; g.emit({ e: 'npcnew', id, type: this.waveN > 8 && this.waveN % 5 === 0 ? 'heavy' : 'cop', x: s[0] + this.r(), z: s[1] + this.r() }); this.init(g.npcs.get(id));
-    const old = [...g.npcs.values()].filter((n) => n.st === ST.DOWN && !n.by && (n.type === 'cop' || n.type === 'heavy')); if (old.length > 8) g.emit({ e: 'npcdel', id: old[0].id });
+    const g = this.g; if (this.policeT > 0) { this.policeT -= dt; if (this.policeT > 0) return; } if ((this.phaseT -= dt) <= 0) { if (this.phase === 1) { this.phase = 2; this.phaseT = 22; this.say('They are pulling back. Move the bags now!', 'good'); } else { this.phase = 1; this.wave++; this.phaseT = 40 + this.wave * 5; this.say(`Police assault, wave ${this.wave}.`, 'bad'); g.emit({ e: 'snd', s: 'siren', x: g.map.zone.x, z: g.map.zone.z }); } }
+    if (this.phase !== 1 || (this.spawnT -= dt) > 0) return; this.spawnT = Math.max(1.6, 3.4 - this.wave * 0.3);
+    let live = 0; for (const n of g.npcs.values()) if (LAW.has(n.type) && n.st === ST.FIGHT) live++; if (live >= g.diff.cops + (g.players.size - 1) * 2 + Math.min(4, this.wave - 1)) return;
+    this.waveN++; const s = g.map.copSpawns[Math.floor(this.r() * g.map.copSpawns.length)], id = g.nextNpc++, type = this.wave > 1 && this.waveN % 5 === 0 ? 'heavy' : this.waveN > 5 && this.waveN % 4 === 0 ? 'shield' : 'cop'; g.emit({ e: 'npcnew', id, type, x: s[0] + this.r(), z: s[1] + this.r() }); this.init(g.npcs.get(id));
+    const old = [...g.npcs.values()].filter((n) => n.st === ST.DOWN && !n.by && LAW.has(n.type)); if (old.length > 8) g.emit({ e: 'npcdel', id: old[0].id });
   }
   doors() {
     const g = this.g; for (const d of g.map.inter) {
-      if (d.type !== 'door') continue; let near = false; for (const n of g.npcs.values()) if (n.sp > 0 && Math.hypot(n.x - d.x, n.z - d.z) < 1.1) { near = true; break; }
+      if (d.type !== 'door' || (!d.unl && (d.lock === 'time' || d.dr))) continue; let near = false; for (const n of g.npcs.values()) if (n.sp > 0 && Math.hypot(n.x - d.x, n.z - d.z) < 1.1) { near = true; break; }
       if (!d.open && near) { g.emit({ e: 'door', id: d.id, open: 1 }); d.auto = this.t + 1.6; } else if (d.open && d.auto) { if (near) d.auto = this.t + 1.6; else if (this.t > d.auto && ![...g.players.values()].some((p) => Math.hypot(p.x - d.x, p.z - d.z) < 1)) { d.auto = 0; g.emit({ e: 'door', id: d.id, open: 0 }); } }
     }
   }
@@ -157,7 +184,7 @@ export class Sim {
   end(win, why) { if (this.over) return; this.over = true; this.g.emit({ e: 'end', win: win ? 1 : 0, why, quiet: this.g.alarm ? 0 : 1 }); }
   knock(n, sleep) { // Any quiet or loud takedown of a person ends here.
     const g = this.g; n.pth = null; n.al = 0; n.see = {}; if (sleep) { n.st = ST.SLEEP; n.timer = 75; return; }
-    n.st = ST.DOWN; g.emit({ e: 'npcdown', id: n.id }); if (n.type === 'guard' && !g.alarm) { if (this.radios >= this.maxRadios) { this.say('Control stopped believing you.', 'bad'); n.radio = 3; } else { n.radio = 15; this.say('His radio is going off. Answer it!', 'warn'); } g.emit({ e: 'snd', s: 'radio', x: n.x, z: n.z }); }
+    n.st = ST.DOWN; g.emit({ e: 'npcdown', id: n.id }); if (n.type === 'guard' && !g.alarm) { if (this.radios >= this.maxRadios) { this.say('Control stopped believing you.', 'bad'); n.radio = 3; } else { n.radio = 12; this.say('His pager is going off. Answer it!', 'warn'); } g.emit({ e: 'snd', s: 'radio', x: n.x, z: n.z }); }
   }
 
   // Requests from any player, the host included. Clients are never trusted about world state.
@@ -166,30 +193,38 @@ export class Sim {
     switch (a.a) {
       case 'use': {
         if (!it || it.taken || !near(it) || (it.req !== undefined && !g.map.inter[it.req].taken)) return;
-        if (it.type === 'door') { if (it.lock !== 'none' && !it.unl) { if (it.lock === 'card' && !g.hasCard && !this.perk(p, 'master')) return; g.emit({ e: 'door', id: it.id, open: 1, unl: 1 }); } else g.emit({ e: 'door', id: it.id, open: it.open ? 0 : 1 }); it.auto = 0; }
-        else if (it.type === 'pocket' || it.type === 'till' || it.type === 'case') g.emit({ e: 'take', id: it.id, by: pid, val: Math.round(it.val * (this.perk(p, 'pockets') ? 1.25 : 1)) });
+        if (it.type === 'door') { if (it.lock !== 'none' && !it.unl) { if (it.lock === 'time' || (it.lock === 'card' && !g.hasCard && !g.ecm && !this.perk(p, 'master'))) return; g.emit({ e: 'door', id: it.id, open: 1, unl: 1 }); } else g.emit({ e: 'door', id: it.id, open: it.open ? 0 : 1 }); it.auto = 0; }
+        else if (it.type === 'pocket' || it.type === 'till' || it.type === 'case') g.emit({ e: 'take', id: it.id, by: pid, val: Math.round(it.val * this.two(p, 'pockets', 1.15, 1.3)) });
         else if (it.type === 'keycard') g.emit({ e: 'card', id: it.id, by: pid }); else if (it.type === 'safe') g.emit({ e: 'safe', id: it.id });
         else if (it.type === 'bag') { if (!masked || carrying) return; g.emit({ e: 'bagnew', id: it.id, bid: g.nextBag++, by: pid }); }
+        else if (it.type === 'hack') { if (!it.dr) this.startMachine(p, it, it.total); }
         else if (it.type === 'console') g.emit({ e: 'cams', m: 'loop', id: it.id });
         else if (it.type === 'fuse') { if (this.lightT > 0) return; this.lightT = 25; g.emit({ e: 'lights', on: 0 }); let b = null, bd = 60; for (const q of g.npcs.values()) if (q.type === 'guard' && q.st <= ST.LOOK && dist(q, it) < bd) { bd = dist(q, it); b = q; } if (b) this.investigate(b, it.x, it.z, 'Who tripped the breaker?'); }
         break;
       }
+      case 'drill': if (it && masked && near(it) && !it.dr && !it.unl && !it.taken && (it.type === 'safe' || (it.type === 'door' && (it.lock === 'card' || it.lock === 'time')))) this.startMachine(p, it, it.type === 'safe' ? 40 : 55); break;
+      case 'fix': if (it?.dr?.jam && near(it)) g.emit({ e: 'jam', id: it.id, on: 0 }); break;
+      case 'place': {
+        if (!masked || !Number.isFinite(a.x) || !Number.isFinite(a.z) || Math.hypot(a.x - p.x, a.z - p.z) > 4) return; const more = (k) => (this.perk(p, k + '+') ? 4 : this.perk(p, k) ? 2 : 0), uses = { medbag: 3 + more('supplies'), ammobag: 4 + more('loaded'), sentry: this.perk(p, 'turret') ? 200 : 125, mines: 1, ecm: 1 }[a.type]; if (!uses) return;
+        g.emit({ e: 'gear', gid: g.nextGear++, type: a.type, x: a.x, z: a.z, yaw: p.yaw, uses, r: this.perk(p, 'demo+') ? 5.2 : 3.5, by: pid }); if (a.type === 'ecm') { this.jamT = Math.max(this.jamT, this.perk(p, 'ecmpro+') ? 22 : 15); g.emit({ e: 'cams', m: 'jam' }); } break;
+      }
+      case 'gearuse': { const q = g.gear.get(a.gid); if (q && near(q) && q.uses > 0 && (q.type === 'medbag' || q.type === 'ammobag')) g.emit({ e: 'gearuse', gid: q.gid, pid }); break; }
+      case 'mark': if (n && armed(n)) g.emit({ e: 'mark', id: n.id }); break;
+      case 'frag': if (masked && Number.isFinite(a.x) && Number.isFinite(a.z)) { g.emit({ e: 'lob', x: a.x, z: a.z, fx: p.x, fz: p.z }); this.timers.push({ t: 1.4, x: a.x, z: a.z, r: this.perk(p, 'demo+') ? 6.7 : 4.5, by: pid }); } break;
       case 'pick': { const b = g.bags.get(a.bid); if (b && !b.by && !b.sec && !carrying && near(b)) g.emit({ e: 'bagpick', bid: b.bid, by: pid }); break; }
       case 'throw': { if (!carrying || !Number.isFinite(a.x) || !Number.isFinite(a.z) || Math.hypot(a.x - p.x, a.z - p.z) > 9) return; if (carrying.bid !== undefined) { g.emit({ e: 'bagdrop', bid: carrying.bid, x: a.x, z: a.z, fx: p.x, fz: p.z }); } else { carrying.x = a.x; carrying.z = a.z; g.emit({ e: 'body', id: carrying.id, by: 0, x: a.x, z: a.z }); } break; }
       case 'body': if (n && !n.by && !carrying && masked && near(n) && (n.st === ST.DOWN || n.st === ST.TIED || n.st === ST.SLEEP) && !n.radio) g.emit({ e: 'body', id: n.id, by: pid }); break;
       case 'radio': if (n && n.radio > 0 && near(n) && this.radios < this.maxRadios) { n.radio = 0; this.radios++; this.say(['"All good here, over."', '"Just a mouse, control."', '"Dropped my radio, sorry."', '"Yep. Still bored."', '"Copy. Nothing to report."', '"Go for... me."'][(this.radios - 1) % 6], 'good'); } break;
       case 'tie': if (n && near(n) && n.st === ST.KNEEL) { n.st = ST.TIED; } break;
-      case 'melee': if (n && near(n, 3.6) && n.st < ST.DOWN || n && near(n, 3.6) && n.st === ST.FLEE) { const front = Math.abs(angDiff(n.yaw, yawTo(n.x, n.z, p.x, p.z))) < 1.2; if (n.type === 'heavy' || (n.st === ST.FIGHT && front)) this.hurt(n, 45, p); else this.knock(n); } break;
+      case 'melee': if (n && near(n, 3.6) && n.st < ST.DOWN || n && near(n, 3.6) && n.st === ST.FLEE) { const front = Math.abs(angDiff(n.yaw, yawTo(n.x, n.z, p.x, p.z))) < 1.2; if (n.type === 'heavy' || (n.st === ST.FIGHT && front)) this.hurt(n, clamp(+a.dmg || 45, 0, 120), p); else this.knock(n); } break;
       case 'smash': if (it && it.type === 'case' && !it.taken && !it.smash && masked && near(it, 30)) { g.emit({ e: 'smash', id: it.id }); this.noise(it.x, it.z, 13); } break;
       case 'camdead': { const c = g.map.cams[a.id]; if (c && !c.dead && masked) { g.emit({ e: 'camdead', id: a.id }); this.noise(c.x, c.z, 11); } break; }
-      case 'hit': if (n && masked && n.st !== ST.DOWN && n.st !== ST.GONE) { if (a.dart) { if (n.type !== 'heavy' && n.type !== 'cop') this.knock(n, true); } else this.hurt(n, clamp(+a.dmg || 0, 0, 400), p); } break;
+      case 'hit': if (n && masked && n.st !== ST.DOWN && n.st !== ST.GONE) { if (a.dart) { if (!LAW.has(n.type)) this.knock(n, true); } else { const face = n.type === 'shield' && !a.head && Math.abs(angDiff(n.yaw, yawTo(n.x, n.z, p.x, p.z))) < 0.9; this.hurt(n, clamp(+a.dmg || 0, 0, 900) * (face ? 0.12 : 1), p); } } break;
       case 'shot': g.emit({ e: 'pshot', pid, s: a.s ? 1 : 0, tx: +a.x || 0, ty: +a.y || 0, tz: +a.z || 0 }); this.noise(p.x, p.z, a.s ? 4 : 45, !a.s); break;
-      case 'shout': if (!masked) return; for (const q of g.npcs.values()) if (!armed(q) && (q.st < ST.CALL || q.st === ST.FLEE || q.st === ST.KNEEL) && dist(q, p) < 9 && this.clearLine(p.x, 1.6, p.z, q.x, 1.4, q.z)) { q.st = ST.KNEEL; q.pth = null; q.ran = false; q.timer = 22; q.al = 0; } g.emit({ e: 'shout', pid }); this.noise(p.x, p.z, 7); break;
+      case 'shout': { if (!masked) return; const far = this.perk(p, 'halt') ? 13.5 : 9; for (const q of g.npcs.values()) if ((armed(q) ? q.type === 'guard' && q.st < ST.CALL && this.perk(p, 'halt+') && dist(q, p) < 7 : q.st < ST.CALL || q.st === ST.FLEE || q.st === ST.KNEEL) && dist(q, p) < far && this.clearLine(p.x, 1.6, p.z, q.x, 1.4, q.z)) { q.st = ST.KNEEL; q.pth = null; q.ran = false; q.timer = this.perk(p, 'cuffs+') ? 44 : 22; q.al = 0; } g.emit({ e: 'shout', pid }); this.noise(p.x, p.z, 7); break; }
       case 'coin': if (Number.isFinite(a.x) && Number.isFinite(a.z)) { g.emit({ e: 'coin', x: a.x, z: a.z, fx: p.x, fz: p.z }); this.noise(a.x, a.z, 11); } break;
-      case 'jam': this.jamT = 12; g.emit({ e: 'cams', m: 'jam' }); break;
       case 'smoke': if (Number.isFinite(a.x) && Number.isFinite(a.z)) g.emit({ e: 'smoke', x: a.x, z: a.z }); break;
-      case 'medkit': g.emit({ e: 'medkit', x: p.x, z: p.z }); break;
-      case 'revive': { const q = g.players.get(a.pid); if (q && q.fl & F.DOWN && near(q)) g.emit({ e: 'revive', pid: q.id }); break; }
+      case 'revive': { const q = g.players.get(a.pid); if (q && q.fl & F.DOWN && near(q)) g.emit({ e: 'revive', pid: q.id, hp: this.perk(p, 'firstaid+') ? 90 : 45 }); break; }
     }
   }
   hurt(n, dmg, p) { n.hp -= dmg; if (n.hp <= 0) return this.knock(n); if (n.type === 'guard' && !this.g.alarm) { n.last = { x: p.x, z: p.z }; this.startCall(n, 'A guard was attacked'); } else if (!armed(n)) this.panic(n); }

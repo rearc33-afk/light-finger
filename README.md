@@ -1,6 +1,6 @@
 # Lightfinger
 
-A first-person stealth heist game for the browser. Rob three stores alone or with a crew of up to four. It is plain HTML and JavaScript with no build step, so GitHub Pages can serve it as it is.
+A first-person stealth heist game for the browser. Rob three stores and a bank alone or with a crew of up to four. It is plain HTML and JavaScript with no build step, so GitHub Pages can serve it as it is.
 
 ## Put it online with GitHub Pages
 
@@ -38,11 +38,15 @@ npm start
 
 Then open http://localhost:8000.
 
+## Good to know
+
+Crouch is on Ctrl, and browsers close a tab on Ctrl+W. Jobs therefore start in fullscreen, where Chrome and Edge let the game keep those keys. Elsewhere the browser asks before leaving a job. Every key can be changed in Options.
+
 ## Where things are
 
 | File | What to change there |
 | --- | --- |
-| `src/data.js` | Weapons, mods, gadgets, skills, difficulty, prices, default keys |
+| `src/data.js` | Weapons, mods, equipment, throwables, pre-planning, skills, rebirth, difficulty, prices, default keys |
 | `src/maps.js` | Store layouts, loot, guard routes, cameras |
 | `src/sim.js` | Guard, customer, camera and police behaviour (runs on the host) |
 | `src/game.js` | Player movement, shooting, interactions, effects |

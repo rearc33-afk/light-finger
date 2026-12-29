@@ -68,7 +68,7 @@ export class Room {
     if (!this.isHost) { if (m.k === 'welcome' && this.joined && !this.hostId) { this.hostId = m.f; this.addPeer(m.f); this.members = m.d.members; this.setup = m.d.setup; this.joined(); return; } if (m.k === 'refuse' && !this.hostId) return this.refused?.(String(m.d)); }
     if (!p) return; if (m.k === 'rtc') this.rtcIn(p, m.d); else this.inner(m.k, m.d, p);
   }
-  tidy(d, id) { d = d || {}; return { id, name: String(d.name || 'Rookie').slice(0, 14), mask: (d.mask | 0) % 6, level: Math.min(40, d.level | 0), perks: Array.isArray(d.perks) ? d.perks.slice(0, 20).map(String) : [], ready: !!d.ready }; }
+  tidy(d, id) { d = d || {}; return { id, name: String(d.name || 'Rookie').slice(0, 14), mask: (d.mask | 0) % 6, level: Math.min(100, d.level | 0), rebirth: Math.min(99, d.rebirth | 0), perks: Array.isArray(d.perks) ? d.perks.slice(0, 80).map(String) : [], ready: !!d.ready }; }
   inner(k, d, p) {
     p.seen = Date.now(); if (k === 'ping') return; if (k === 'bye') return this.drop(p, true); if (k === 'roster') { this.members = d.members; this.setup = d.setup; return this.fire('roster'); }
     if (k === 'me' && this.isHost) { const i = this.members.findIndex((x) => x.id === p.id); if (i > 0) this.members[i] = this.tidy(d, p.id); return this.sync(); }

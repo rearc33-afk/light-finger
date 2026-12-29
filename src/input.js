@@ -4,20 +4,23 @@ import { clamp } from './util.js';
 export class Input {
   constructor(canvas, opts) {
     this.cv = canvas; this.opts = opts; this.down = new Set(); this.pressed = new Set(); this.mx = this.my = 0; this.stick = [0, 0]; this.active = false; this.blocked = false; this.free = false; this.edge = 0; this.touch = matchMedia('(pointer:coarse)').matches && !matchMedia('(any-pointer:fine)').matches; this.remap();
-    addEventListener('keydown', (e) => { if (this.capture) { e.preventDefault(); const f = this.capture; this.capture = null; f(e.code); return; } if (!this.active) return; if (e.code === 'Escape') { this.onPause?.(); return; } const a = this.map[e.code]; if (!a) { if (e.code === 'Tab') e.preventDefault(); return; } e.preventDefault(); if (!e.repeat) this.press(a); });
+    addEventListener('keydown', (e) => { if (this.capture) { e.preventDefault(); const f = this.capture; this.capture = null; f(e.code); return; } if (!this.active) return; if (e.code === 'Escape') { this.onPause?.(); return; } const a = this.map[e.code]; if (!a) { if (e.code === 'Tab') e.preventDefault(); if (e.ctrlKey) e.preventDefault(); return; } e.preventDefault(); if (!e.repeat) this.press(a); });
     addEventListener('keyup', (e) => { const a = this.map[e.code]; if (a) this.down.delete(a); }); addEventListener('blur', () => this.clear());
     canvas.addEventListener('mousedown', (e) => { if (!this.active || this.touch) return; if (!this.locked && !this.free) { this.lock(); return; } this.press(e.button === 0 ? 'fire' : e.button === 2 ? 'aim' : 'x'); }); addEventListener('mouseup', (e) => this.down.delete(e.button === 0 ? 'fire' : 'aim')); addEventListener('contextmenu', (e) => { if (this.active) e.preventDefault(); });
     addEventListener('wheel', () => { if (this.active && (this.locked || this.free)) this.pressed.add('swap'); }, { passive: true });
     addEventListener('mousemove', (e) => { if (!this.active) return; if (this.locked || this.free) { this.mx += clamp(e.movementX, -250, 250); this.my += clamp(e.movementY, -250, 250); } const f = e.clientX / innerWidth; this.edge = this.free ? (f < 0.07 ? -1 : f > 0.93 ? 1 : 0) : 0; });
     document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === canvas; if (!this.locked && this.active && !this.free) this.onPause?.(); this.onLock?.(this.locked); });
   }
-  remap() { this.map = {}; for (const k in KEYS) this.map[this.opts.keys[k] || KEYS[k][1]] = k; this.map.ArrowUp ??= 'fwd'; this.map.ArrowDown ??= 'back'; this.map.ArrowLeft ??= 'left'; this.map.ArrowRight ??= 'right'; this.map.Digit2 ??= 'swap'; }
-  label(k) { return (this.opts.keys[k] || KEYS[k][1]).replace(/^(Key|Digit)/, '').replace('ShiftLeft', 'Shift'); }
+  remap() { this.map = {}; for (const k in KEYS) this.map[this.opts.keys[k] || KEYS[k][1]] = k; this.map.ArrowUp ??= 'fwd'; this.map.ArrowDown ??= 'back'; this.map.ArrowLeft ??= 'left'; this.map.ArrowRight ??= 'right'; this.map.ControlRight ??= 'crouch'; }
+  label(k) { return (this.opts.keys[k] || KEYS[k][1]).replace(/^(Key|Digit)/, '').replace('ShiftLeft', 'Shift').replace('ControlLeft', 'Ctrl'); }
   press(a) { this.down.add(a); this.pressed.add(a); }
   start() { this.active = true; this.clear(); if (this.touch) this.free = true; else this.lock(); }
   stop() { this.active = false; this.clear(); if (document.pointerLockElement) document.exitPointerLock(); }
   // Browsers refuse a new lock right after Esc (retry on click). Some embeds never allow it: then look freely.
-  async lock() { try { if (!this.cv.requestPointerLock) throw new DOMException('', 'NotSupportedError'); await this.cv.requestPointerLock(); } catch (e) { if (e.name === 'NotSupportedError' || (e.name === 'SecurityError' && !this.everLocked) || e.name === 'WrongDocumentError') { this.free = true; this.onLock?.(true); } return; } this.everLocked = true; }
+  // Ctrl+W closes a tab and a page cannot stop that, except in fullscreen with the keyboard locked (Chrome, Edge).
+  async full() { if (!this.opts.full || this.touch || document.fullscreenElement || !document.documentElement.requestFullscreen) return; try { await document.documentElement.requestFullscreen(); await navigator.keyboard?.lock?.(['ControlLeft', 'ControlRight', ...Object.keys(this.map).filter((k) => k !== 'Escape')]); } catch { /* fine without it: leaving mid-job asks first */ } }
+  lock() { const p = this.grab(); this.full(); return p; }
+  async grab() { try { if (!this.cv.requestPointerLock) throw new DOMException('', 'NotSupportedError'); await this.cv.requestPointerLock(); } catch (e) { if (e.name === 'NotSupportedError' || (e.name === 'SecurityError' && !this.everLocked) || e.name === 'WrongDocumentError') { this.free = true; this.onLock?.(true); } return; } this.everLocked = true; }
   clear() { this.down.clear(); this.pressed.clear(); this.mx = this.my = 0; this.stick = [0, 0]; }
   held(a) { return this.down.has(a); }
   hit(a) { const h = this.pressed.has(a); this.pressed.delete(a); return h; }
@@ -25,7 +28,7 @@ export class Input {
   look() { const r = [this.mx + this.edge * 11, this.my]; this.mx = this.my = 0; return r; }
   endFrame() { this.pressed.clear(); }
   buildTouch(el) {
-    if (!this.touch || el.childElementCount) return; const g = (rows, y0) => rows.flatMap((r, i) => r.map(([a, t], k) => [a, t, 12 + k * 62, y0 + i * 62])), B = g([[['fire', 'Fire'], ['aim', 'Aim'], ['reload', 'Reload'], ['swap', 'Swap']], [['use', 'Use'], ['melee', 'Hit'], ['drop', 'Throw'], ['shout', 'Shout']], [['mask', 'Mask'], ['gadget', 'Gadget']]], 10), L = g([[['crouch', 'Crouch'], ['sprint', 'Run'], ['jump', 'Jump']]], 186);
+    if (!this.touch || el.childElementCount) return; const g = (rows, y0) => rows.flatMap((r, i) => r.map(([a, t], k) => [a, t, 12 + k * 62, y0 + i * 62])), B = g([[['fire', 'Fire'], ['aim', 'Scope'], ['reload', 'Reload'], ['swap', 'Swap']], [['use', 'Use'], ['quick', 'Hit'], ['gear', 'Gear'], ['thr', 'Throw']]], 10), L = g([[['crouch', 'Crouch'], ['sprint', 'Run'], ['jump', 'Jump']]], 186);
     const mk = ([a, t, x, y], side) => { const b = document.createElement('button'); b.textContent = t; b.style[side] = x + 'px'; b.style.bottom = y + 'px'; const tog = a === 'aim' || a === 'sprint'; b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (tog) { if (this.down.has(a)) this.down.delete(a); else this.press(a); b.classList.toggle('on', this.down.has(a)); } else { this.press(a); b.classList.add('on'); } }); const up = () => { if (!tog) { this.down.delete(a); b.classList.remove('on'); } }; b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up); el.append(b); }; B.forEach((b) => mk(b, 'right')); L.forEach((b) => mk(b, 'left'));
     const p = document.createElement('button'); p.textContent = 'Pause'; p.style.cssText = 'right:150px;top:16px;width:56px;height:38px;border-radius:5px'; p.addEventListener('click', () => this.onPause?.()); el.append(p);
     const st = document.createElement('div'); st.className = 'stick'; st.hidden = true; st.innerHTML = '<i></i>'; el.append(st); const pts = new Map();
