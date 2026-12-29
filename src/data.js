@@ -45,6 +45,7 @@ export const EQUIP = {
 export const ASSETS = {
   card: { name: 'Staff keycard', price: 4000, blurb: 'Start with a keycard.' },
   spotter: { name: 'Spotter', price: 5000, blurb: 'All guards stay marked until the alarm.' },
+  bags: { name: 'Extra body bags', price: 3000, blurb: 'Two more for everyone.' },
   slow: { name: 'Bribed dispatcher', price: 6000, blurb: 'Police take 30 seconds longer.' },
   med: { name: 'Medic bag at the van', price: 3000, blurb: 'Waiting by the getaway van.' },
   ammo: { name: 'Ammo bag at the van', price: 3000, blurb: 'Waiting by the getaway van.' },
@@ -86,7 +87,7 @@ export const TREE = [
   { id: 'ghost', name: 'Ghost', tag: 'Never there', col: '#7fd6ff', nodes: [
     { id: 'softsoles', name: 'Soft Soles', tier: 0, text: 'Sprinting is heard half as far.', ace: 'Crouch-walk 25% faster.' },
     { id: 'quickhands', name: 'Quick Hands', tier: 0, text: 'Pocket items and empty tills 30% faster.', ace: '60% faster instead.' },
-    { id: 'lowprofile', name: 'Low Profile', tier: 1, text: 'Noticed 15% slower while crouched.', ace: '30% slower instead.' },
+    { id: 'lowprofile', name: 'Low Profile', tier: 1, text: 'Noticed 15% slower while crouched. One extra body bag.', ace: '30% slower instead.' },
     { id: 'pager', name: 'Radio Voice', tier: 1, text: 'Answer pagers 40% faster.', ace: '70% faster instead.' },
     { id: 'sixthsense', name: 'Sixth Sense', tier: 2, text: 'See guards within 12 m through walls.', ace: '20 m instead.' },
     { id: 'ecmpro', name: 'ECM Specialist', tier: 2, text: 'Carry two ECM jammers.', ace: 'They last 50% longer.' },
@@ -143,6 +144,9 @@ export const rebirthBonus = (p) => 1 + Math.min(p.rebirth, 20) * 0.1;
 export const canRebirth = (p) => p.level >= MAXLVL && p.cash >= REBIRTH_COST;
 // Costs $10 million and starts levels and skills over. Guns, gear and leftover cash stay.
 export function rebirth(p) { if (!canRebirth(p)) return false; p.cash -= REBIRTH_COST; p.rebirth++; p.level = 1; p.xp = 0; p.skills = []; return true; }
+// How suspicious your gear looks, 3 to 75. More risk means guards and cameras notice you faster.
+const BULK = { pistol: 1, dart: 1, revolver: 5, smg: 9, shotgun: 16, carbine: 18, marksman: 24, lmg: 34, baton: 0, knife: 0, crowbar: 4 };
+export function risk(p) { let v = 3; for (const k of ['side', 'main', 'melee']) { const m = modsOf(p, p[k]); v += BULK[WEAPONS[p[k]].shape] + (m.mag === 'ext' ? 4 : 0) + (m.rail === 'optic' ? 2 : 0) + (m.muzzle === 'suppressor' ? 2 : 0); } if (p.skills.includes('plates+')) v += 8; else if (p.skills.includes('plates')) v += 4; return Math.min(75, v); }
 // Why a gun cannot be bought yet, or ''.
 export const gate = (p, w) => (w.rebirth && p.rebirth < w.rebirth ? `Rebirth ${w.rebirth}` : w.lvl && !p.rebirth && p.level < w.lvl ? `Level ${w.lvl}` : '');
 export const modsOf = (p, id) => ({ muzzle: 'none', mag: 'none', rail: 'none', finish: 'stock', ...obj(p.mods[id]) });

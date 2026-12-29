@@ -48,7 +48,7 @@ Crouch is on Ctrl, and browsers close a tab on Ctrl+W. Jobs therefore start in f
 | --- | --- |
 | `src/data.js` | Weapons, mods, equipment, throwables, pre-planning, skills, rebirth, difficulty, prices, default keys |
 | `src/maps.js` | Store layouts, loot, guard routes, cameras |
-| `src/sim.js` | Guard, customer, camera and police behaviour (runs on the host) |
+| `src/sim.js` | Guard, customer, camera and police behaviour (runs on the host). `src/nav.js` finds their paths |
 | `src/game.js` | Player movement, shooting, interactions, effects |
 | `src/models.js` | People, guns, props and textures, all generated in code |
 | `src/net.js` | Multiplayer |
