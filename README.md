@@ -11,7 +11,9 @@ A first-person stealth heist game for the browser. Rob three stores and a bank a
 
 Solo play works straight away.
 
-## Turn on online multiplayer with Supabase
+## Online multiplayer with Supabase
+
+This copy already uses the Twaxitivity project, so crews work online. To use your own project instead:
 
 1. Create a free project at [supabase.com](https://supabase.com). No tables or SQL are needed.
 2. Copy the **Project URL** and the **publishable** (or legacy **anon**) key from the project's API settings.
