@@ -34,6 +34,12 @@ class Kit {
     this.cols.push(c);
     return this.add({ type: 'door', x, y: 1.1, z, alongX, w, lock, col: c, name: name || 'Door' });
   }
+  // Quiet jobs. kind: note, panel, wires, pc, wipe. Later ones name the earlier ones they need.
+  step(kind, x, y, z, o = {}) { return this.add({ type: kind, step: true, x, y, z, name: kind, ...o, needs: (o.needs || []).map((q) => q.id) }); }
+  // Two notes with half of the code each. Where they are and what they say changes every job.
+  notes(front, back) { this.code = String(1000 + Math.floor(this.r() * 9000)); return [front, back].map((l, i) => this.step('note', ...this.pick(l), { half: i ? '--' + this.code.slice(2) : this.code.slice(0, 2) + '--', name: 'Note' })); }
+  lock(name, needs) { for (const i of this.inter) if (i.name === name && ['door', 'safe', 'hack'].includes(i.type)) i.needs = needs.map((q) => q.id); }
+  laser(x0, z0, x1, z1) { (this.lasers ??= []).push({ x0, z0, x1, z1, on: true, t: 0 }); }
   add(i) { i.id = this.inter.length; this.inter.push(i); return i; }
   pocket(x, y, z, name, val, model, req) { return this.add({ type: 'pocket', x, y, z, name, val: Math.round(val * (0.85 + this.r() * 0.3)), model, req: req?.id }); }
   bag(x, z, name, val, model, req, y = 0) { return this.add({ type: 'bag', x, y: y + 0.4, z, name, val: Math.round(val * (0.9 + this.r() * 0.2)), model, req: req?.id }); }
@@ -127,6 +133,7 @@ function owl(k, D) {
   k.lamp(-15, 9); k.lamp(14, 9); k.light(-5, 3, 4, 0xfff0d8, 26, 13); k.light(5, 3, 4, 0xfff0d8, 26, 13); k.light(-6, 3, -4.5, 0xcfe0ff, 16, 10); k.light(3.5, 3, -4.5, 0xffd9a0, 15, 9);
   for (const x of [-8, -3, 2, 7]) for (const z of [1.5, 5.5]) k.panel(x, z); for (const x of [-6, 2, 8]) k.panel(x, -4.5);
   k.spawn = [[0, 12.5], [2, 13], [-2, 13], [0, 14]]; k.copSpawns = [[-24, 17], [22, 17], [-24, 22], [22, 22]]; k.quota = 6000;
+  { const n = k.notes([[4.75, 1.12, 1.25], [8, 1.13, 4.2]], [[-2, 0.92, -7.2], [-5, 0.83, -1.9]]), p = k.step('panel', 10.85, 1.4, -4.6, { face: 'w', needs: n }), c = k.step('pc', 2, 0.98, -7.1, { name: 'Office computer', needs: [p] }); k.lock('Office safe', [p, c]); }
 }
 
 function halden(k, D) {
@@ -163,6 +170,7 @@ function halden(k, D) {
   k.lamp(-17, 11); k.lamp(17, 11); k.light(-8, 3, 5, 0xffdca8, 32, 15); k.light(8, 3, 5, 0xffdca8, 32, 15); k.light(-9, 3, -8, 0xcfe0ff, 18, 11); k.light(4.5, 3, -9.5, 0xffe2a8, 18, 10); k.light(11.5, 3, -8, 0xcfe0ff, 16, 10); k.light(-3, 3, -2.5, 0xe6e0ff, 10, 9);
   for (const x of [-11, -5.5, 0, 5.5, 11]) for (const z of [2.5, 7]) k.panel(x, z, 0.5, 0.5); for (const [x, z] of [[-10, -2.5], [-2, -2.5], [4, -2.5], [-10.5, -9], [-2.5, -9], [4.5, -10], [11.5, -9], [11.5, -2.5]]) k.panel(x, z);
   k.spawn = [[0, 14], [2, 14.5], [-2, 14.5], [0, 15.5]]; k.copSpawns = [[-26, 18], [26, 18], [-26, 24], [26, 24]]; k.quota = 22000;
+  { const n = k.notes([[-2.2, 1.12, 0.6], [0.6, 1.12, 0.5]], [[-10.2, 0.79, -13.1], [-14.3, 0.92, -7.4], [0, 0.83, -9.4]]), p = k.step('panel', 14.85, 1.4, -2.7, { face: 'w', needs: n }), w = k.step('wires', -14.85, 1.4, -5.4, { face: 'e' }), c = k.step('pc', -2.5, 0.98, -12.4, { name: 'Manager\'s computer', needs: [p, w] }); k.lock('Vault', [p, w, c]); k.step('wipe', 13.6, 1.3, -3.85, { face: 's' }); k.laser(1.1, -9.2, 7.9, -9.2); }
 }
 
 function voltage(k, D) {
@@ -196,6 +204,7 @@ function voltage(k, D) {
   k.lamp(-25, 15); k.lamp(25, 15); k.lamp(-18, -26); k.light(-12, 3, 6, 0xeaf2ff, 22, 18); k.light(4, 3, 4, 0xeaf2ff, 22, 18); k.light(16, 3, 5, 0xeaf2ff, 20, 16); k.light(-13, 3, -12, 0xffdca8, 30, 16); k.light(1, 3, -12, 0xffdca8, 24, 13); k.light(12, 3, -12, 0xcfe0ff, 26, 13);
   for (let x = -18; x <= 18; x += 6) for (const z of [-1, 4, 9]) k.panel(x, z, 2.4, 0.4); for (const x of [-17, -11, -3, 3]) for (const z of [-7, -15]) k.panel(x, z, 2, 0.3); for (const [x, z] of [[10, -11], [10, -17], [18, -11], [18, -17], [14, -6]]) k.panel(x, z);
   k.spawn = [[0, 18.5], [2, 19], [-2, 19], [0, 20]]; k.copSpawns = [[-32, 24], [32, 24], [-32, 30], [32, 30]]; k.quota = 38000;
+  { const n = k.notes([[2, 0.87, 1.3], [7.5, 0.87, 5.35], [12, 1.07, 12.2]], [[21.4, 0.82, -10.4], [-8, 0.92, -5.2], [7.55, 0.82, -4.6]]), p = k.step('panel', 21.85, 1.4, -16.4, { face: 'w', needs: n }), w = k.step('wires', -21.85, 1.4, -15.4, { face: 'e' }), c = k.step('pc', 15.6, 0.98, -9.9, { name: 'Manager\'s computer', needs: [p, w], hard: true }); k.lock('High-value cage', [p, w, c]); k.step('wipe', 14.15, 1.3, -16.6, { face: 'e' }); k.laser(6.1, -15.6, 13.9, -15.6); k.laser(6.1, -9.2, 13.9, -9.2); }
 }
 
 function ledger(k, D) {
@@ -226,12 +235,13 @@ function ledger(k, D) {
   k.lamp(-20, 13); k.lamp(20, 13); k.light(-9, 3, 6, 0xfff0d8, 28, 17); k.light(9, 3, 6, 0xfff0d8, 28, 17); k.light(6, 3, -11.5, 0xe6f0ff, 18, 11); k.light(-13, 3, -9, 0xffd9a0, 16, 10); k.light(-3, 3, -5, 0xcfe0ff, 14, 11); k.light(14, 3, -8, 0xcfe0ff, 14, 10);
   for (const x of [-14, -7, 0, 7, 14]) for (const z of [1, 5, 9]) k.panel(x, z, 1.2, 0.4); for (const [x, z] of [[-12, -2.5], [-3, -2.5], [6, -4.5], [-13, -10], [-4, -7], [-4, -13], [4, -11], [9, -11], [15, -6], [15, -12]]) k.panel(x, z);
   k.spawn = [[0, 16], [2, 16.5], [-2, 16.5], [0, 17.5]]; k.copSpawns = [[-28, 21], [28, 21], [-28, 27], [28, 27]]; k.quota = 45000;
+  { k.box(-7.55, -7.4, 0.7, 1.3, 0.76, 0x7b5a3e, { opaque: false }); const n = k.notes([[-14.6, 0.78, 5.25], [13.4, 0.78, 5.25]], [[-2.5, 0.78, -13.3], [-12.2, 0.78, -14.5]]), p = k.step('panel', -0.15, 1.4, -7.6, { face: 'w', needs: n }), w = k.step('wires', 17.85, 1.4, -4.2, { face: 'w' }), c = k.step('pc', -7.5, 0.98, -7.4, { name: 'Bank server', needs: [p, w], own: true, face: 'e', hard: true }); k.lock('Vault time lock', [p, w, c]); k.lock('Bank vault', [p, w, c]); k.step('wipe', -6.4, 1.3, -9.85, { face: 's' }); k.laser(0.1, -8, 11.9, -8); k.laser(0.1, -13.1, 11.9, -13.1); }
 }
 
 export const MAPS = {
-  owl: { name: 'Owl & Sons', kind: 'Corner store', build: owl, quota: 6000, size: 'Small', tip: 'One tired guard, two tills and an office safe. The back door is on the alley side.' },
-  halden: { name: 'Halden & Vey', kind: 'Jeweller', build: halden, quota: 22000, size: 'Medium', tip: 'Find a staff keycard to get in the vault. Smashing glass is loud; cutting it is not.' },
-  voltage: { name: 'Voltage', kind: 'Electronics warehouse', build: voltage, quota: 38000, size: 'Large', tip: 'Big floor, heavy bags. The cage behind the shop holds the real money.' },
-  ledger: { name: 'First Ledger', kind: 'Bank', build: ledger, quota: 45000, size: 'Large', tip: 'The vault is on a time lock. Hack it from the manager\'s office, or put a drill on the door and hold out.' },
+  owl: { name: 'Owl & Sons', kind: 'Corner store', build: owl, quota: 6000, size: 'Small', tip: 'One tired guard, two tills and an office safe. The back door is on the alley side. Turn off the alarm and hack the office before you touch the safe.' },
+  halden: { name: 'Halden & Vey', kind: 'Jeweller', build: halden, quota: 22000, size: 'Medium', tip: 'The vault needs a keycard, a dead alarm and a hacked computer. Smashing glass is loud; cutting it is not.' },
+  voltage: { name: 'Voltage', kind: 'Electronics warehouse', build: voltage, quota: 38000, size: 'Large', tip: 'Big floor, heavy bags. The cage behind the shop holds the real money, behind two sets of lasers.' },
+  ledger: { name: 'First Ledger', kind: 'Bank', build: ledger, quota: 45000, size: 'Large', tip: 'Kill the alarm, hack the server, then start the vault\'s time lock. Or drill the door and hold out.' },
 };
 export function buildMap(id, seed, diff) { const k = new Kit(seed); MAPS[id].build(k, diff); return k; }

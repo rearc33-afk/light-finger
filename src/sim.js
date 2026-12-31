@@ -1,6 +1,7 @@
 // Host-only simulation: NPC behaviour, suspicion, alarm, police, win and loss.
 // Everything it changes goes out through g.emit(), so all players apply the same events.
 import { Nav } from './nav.js';
+import { missing } from './steps.js';
 import { clamp, dist, yawTo, angDiff, rng, segBox } from './util.js';
 
 export const F = { MASK: 1, CROUCH: 2, SPRINT: 4, ILLICIT: 8, BAG: 16, DOWN: 32, ARMED: 64, MOVE: 128, BODY: 256, STILL: 512 };
@@ -13,7 +14,7 @@ const HP = { guard: 80, cop: 100, heavy: 270, shield: 130, taser: 170, sniper: 7
 const ARMS = { cop: [4, 7, 0.9], shield: [2, 10, 0.9], taser: [2, 10, 0.9], guard: [2, 7, 0.9], heavy: [1, 30, 1, 1], breacher: [1, 36, 0.9, 1], striker: [6, 11, 1.1], jugger: [1, 48, 1.3, 1] };
 export const SHOTGUNS = new Set(Object.keys(ARMS).filter((k) => ARMS[k][3]));
 // How fast people and cameras notice you before the alarm. Lower is easier.
-const EYES = 0.5, LENS = 0.32;
+const EYES = 0.6, LENS = 0.38;
 
 export class Sim {
   constructor(g) {
@@ -67,8 +68,15 @@ export class Sim {
     g.smokes = g.smokes.filter((s) => s.until > g.time);
     if (!g.alarm && this.t - this.heatT > 12 && this.heat > 0) this.heat = Math.max(0, this.heat - dt * 0.7);
     for (const n of g.npcs.values()) this.npc(n, dt);
-    if (!g.alarm) { this.cameras(dt); this.footsteps(dt); } else this.police(dt);
+    this.lasers(dt); if (!g.alarm) { this.cameras(dt); this.footsteps(dt); } else this.police(dt);
     this.doors(); this.machines(dt); this.gear(dt); this.finish(dt);
+  }
+  // Vault lasers blink on and off. No power, an ECM or the alarm turns them off for a while.
+  lasers(dt) {
+    const g = this.g; (g.map.lasers || []).forEach((l, i) => {
+      l.t += dt; const off = g.alarm || g.lightsOff || g.ecm, on = !off && (l.t + i * 1.7) % 4.6 < 2.4 + g.diff.id * 0.2; if (on !== l.on) g.emit({ e: 'laser', i, on: on ? 1 : 0 }); if (!l.on || (l.wait = (l.wait || 0) - dt) > 0) return;
+      for (const p of g.players.values()) if (!(p.fl & F.DOWN) && p.y < 1.6 && p.x > l.x0 - 0.1 && p.x < l.x1 + 0.1 && (Math.abs(p.z - l.z0) < 0.26 || (p.lz !== undefined && Math.abs(p.z - p.lz) < 2 && (p.lz - l.z0) * (p.z - l.z0) < 0))) { l.wait = 3; this.strike(p, null, 30); this.say('You touched a laser. A guard is coming to look.', 'bad'); g.emit({ e: 'snd', s: 'zap', x: p.x, z: p.z }); break; }
+    }); for (const p of g.players.values()) p.lz = p.z;
   }
   // Drills and hacks count down, jam, and make noise until someone restarts them.
   machines(dt) {
@@ -224,7 +232,8 @@ export class Sim {
     const g = this.g, all = [...g.players.values()]; if (!all.length) return; const up = all.filter((p) => !(p.fl & F.DOWN)), z = g.map.zone;
     for (const p of all) { if (all.length < 2 || !(p.fl & F.DOWN) || p.held) { p.bleed = 0; continue; } p.bleed = (p.bleed || 0) + dt; if (p.bleed > 35) { g.emit({ e: 'custody', pid: p.id }); } }
     if (!up.length) { this.downT = (this.downT || 0) + dt; if (this.downT > 1.5) this.end(false, 'Everyone is in custody'); return; } this.downT = 0;
-    if (g.take() >= g.map.quota && up.every((p) => Math.hypot(p.x - z.x, p.z - z.z) < z.r)) { this.exitT += dt; if (this.exitT > 2.5) this.end(true, g.alarm ? 'You got away, sirens and all' : 'Nobody noticed a thing'); } else this.exitT = 0;
+    const rich = g.take() >= g.map.quota && up.every((p) => Math.hypot(p.x - z.x, p.z - z.z) < z.r), tape = !g.alarm && g.map.inter.find((i) => i.type === 'wipe' && !i.taken); if (rich && tape && !(this.tapeT > this.t)) { this.tapeT = this.t + 8; this.say('You are still on tape. Wipe the recordings in Security first.', 'warn'); }
+    if (rich && !tape) { this.exitT += dt; if (this.exitT > 2.5) this.end(true, g.alarm ? 'You got away, sirens and all' : 'Nobody noticed a thing'); } else this.exitT = 0;
   }
   end(win, why) { if (this.over) return; this.over = true; this.g.emit({ e: 'end', win: win ? 1 : 0, why, quiet: this.g.alarm ? 0 : 1 }); }
   knock(n, sleep) { // Any quiet or loud takedown of a person ends here.
@@ -237,7 +246,8 @@ export class Sim {
     const g = this.g, p = g.players.get(pid); if (!p || this.over || !a) return; const it = g.map.inter[a.id], n = g.npcs.get(a.nid), near = (o, r = 5) => o && Math.hypot(o.x - p.x, o.z - p.z) < r, masked = !!(p.fl & F.MASK), carrying = g.carrying(pid);
     switch (a.a) {
       case 'use': {
-        if (!it || it.taken || !near(it) || (it.req !== undefined && !g.map.inter[it.req].taken)) return;
+        if (!it || it.taken || !near(it) || (it.req !== undefined && !g.map.inter[it.req].taken)) return; if (!g.alarm && !it.open && !it.unl && missing(g.map, it)) return;
+        if (it.step) { if (it.type === 'wipe' && !g.alarm && g.take() < g.map.quota) return; g.emit({ e: 'step', id: it.id }); break; }
         if (it.type === 'door') { if (it.lock !== 'none' && !it.unl) { if (it.lock === 'time' || (it.lock === 'card' && !g.hasCard && !g.ecm && !this.perk(p, 'master'))) return; g.emit({ e: 'door', id: it.id, open: 1, unl: 1 }); } else g.emit({ e: 'door', id: it.id, open: it.open ? 0 : 1 }); it.auto = 0; }
         else if (it.type === 'pocket' || it.type === 'till' || it.type === 'case') g.emit({ e: 'take', id: it.id, by: pid, val: Math.round(it.val * this.two(p, 'pockets', 1.15, 1.3)) });
         else if (it.type === 'keycard') g.emit({ e: 'card', id: it.id, by: pid }); else if (it.type === 'safe') g.emit({ e: 'safe', id: it.id });
@@ -247,7 +257,8 @@ export class Sim {
         else if (it.type === 'fuse') { if (this.lightT > 0) return; this.lightT = 25; g.emit({ e: 'lights', on: 0 }); let b = null, bd = 60; for (const q of g.npcs.values()) if (q.type === 'guard' && q.st <= ST.LOOK && dist(q, it) < bd) { bd = dist(q, it); b = q; } if (b) this.investigate(b, it.x, it.z, 'Who tripped the breaker?'); }
         break;
       }
-      case 'drill': if (it && masked && near(it) && !it.dr && !it.unl && !it.taken && (it.type === 'safe' || (it.type === 'door' && (it.lock === 'card' || it.lock === 'time')))) this.startMachine(p, it, it.type === 'safe' ? 40 : 55); break;
+      case 'slip': if (it?.step && near(it) && !it.taken && !g.alarm && !(this.slipT > this.t)) { this.slipT = this.t + 1; this.strike(p, null, 9); this.noise(it.x, it.z, 10); } break;
+      case 'drill': if (it && masked && near(it) && !it.dr && !it.unl && !it.taken && (it.type === 'safe' || (it.type === 'door' && (it.lock === 'card' || it.lock === 'time')))) { const live = !g.alarm && missing(g.map, it); this.startMachine(p, it, it.type === 'safe' ? 40 : 55); if (live) this.alarm('The drill set off the alarm'); } break;
       case 'fix': if (it?.dr?.jam && near(it)) g.emit({ e: 'jam', id: it.id, on: 0 }); break;
       case 'place': {
         if (!masked || !Number.isFinite(a.x) || !Number.isFinite(a.z) || Math.hypot(a.x - p.x, a.z - p.z) > 4) return; const more = (k) => (this.perk(p, k + '+') ? 4 : this.perk(p, k) ? 2 : 0), uses = { medbag: 3 + more('supplies'), ammobag: 4 + more('loaded'), sentry: this.perk(p, 'turret') ? 200 : 125, mines: 1, ecm: 1 }[a.type]; if (!uses) return;
