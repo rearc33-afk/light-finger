@@ -73,6 +73,8 @@ class Kit {
     for (const a of [-1.4, 1.4]) for (const b of [-0.95, 0.95]) this.deco(x + b, 0.36, z + a, 0.22, 0.7, 0.7, 0x14151c); for (const b of [-0.8, 0.8]) this.deco(x + b, 0.8, z + 2.32, 0.22, 0.14, 0.05, 0xff4438, true);
     this.zone = { x: zx, z: zz, r: 2.8 };
   }
+  // The green light over a back door. Every map has one door out back that a pick opens.
+  backLight(x, z) { this.deco(x, 2.62, z - 0.16, 0.62, 0.16, 0.08, 0x5fe08a, true); this.light(x, 2.4, z - 0.9, 0x6fe89a, 9, 7, true); }
   lamp(x, z) { this.box(x, z, 0.16, 0.16, 4.6, 0x2b2d36, { opaque: false }); this.deco(x, 4.6, z + 0.5, 0.2, 0.1, 1.2, 0x2b2d36); this.deco(x, 4.52, z + 0.9, 0.3, 0.06, 0.4, 0xffd9a0, true); this.light(x, 4.2, z + 0.9, 0xffbe78, 34, 15, true); }
   light(x, y, z, col, i, dist, out) { this.lights.push({ x, y, z, col, i, dist, out: !!out }); }
   panel(x, z, w = 1.6, d = 0.5) { this.deco(x, 3.36, z, w, 0.05, d, 0xf4f8ff, true); }
@@ -98,7 +100,7 @@ function owl(k, D) {
   const W = 0xd8cdbb, P = 0x9fb3b0, S = 0x8d93a6;
   k.floor(-11, -1, 11, 8, 'tile', 0xe4e6df); k.floor(-11, -8, 11, -1, 'concrete', 0x8f8f9b); k.roof(-11, -8, 11, 8);
   k.wall(-11, 8, 11, 8, W, [{ k: 'win', p: 4.5, w: 5.5 }, { k: 'gap', p: 11, w: 2.4 }, { k: 'win', p: 17.5, w: 5.5 }]);
-  k.wall(-11, -8, 11, -8, W, [{ k: 'door', p: 4, w: 1.1, lock: 'pick', name: 'Back door' }]);
+  k.wall(-11, -8, 11, -8, W, [{ k: 'door', p: 4, w: 1.1, lock: 'pick', name: 'Back door' }]); k.backLight(-7, -8);
   k.wall(-11, -8, -11, 8, W); k.wall(11, -8, 11, 8, W);
   k.wall(-11, -1, 11, -1, P, [{ k: 'door', p: 3, w: 1.1, name: 'Stockroom' }, { k: 'door', p: 19, w: 1.1, lock: 'pick', name: 'Security' }]);
   k.wall(-1, -8, -1, -1, S, [{ k: 'door', p: 3.5, w: 1.1, lock: 'pick', name: 'Office' }]);
@@ -133,7 +135,7 @@ function halden(k, D) {
   k.floor(-15, -1, 15, 10, 'wood', 0xb98f6a); k.floor(-15, -14, 15, -1, 'tile', 0xa9a7b8); k.floor(-6, 1.5, 6, 7.5, 'carpet', 0x6a3452); k.roof(-15, -14, 15, 10, 0xc9c1cf);
   k.wall(-15, 10, 15, 10, W, [{ k: 'win', p: 5, w: 6 }, { k: 'gap', p: 15, w: 2.4 }, { k: 'win', p: 25, w: 6 }]);
   k.wall(-15, -14, -15, 10, W); k.wall(15, -14, 15, 10, W);
-  k.wall(-15, -14, 15, -14, W, [{ k: 'door', p: 26.5, w: 1.2, lock: 'pick', name: 'Loading door' }]);
+  k.wall(-15, -14, 15, -14, W, [{ k: 'door', p: 26.5, w: 1.2, lock: 'pick', name: 'Loading door' }]); k.backLight(11.5, -14);
   k.wall(-15, -1, 15, -1, P, [{ k: 'door', p: 3, w: 1.1, name: 'Staff hall' }, { k: 'door', p: 27, w: 1.1, lock: 'pick', name: 'Security' }]);
   k.wall(-15, -4, 1, -4, S, [{ k: 'door', p: 4.5, w: 1.1, name: 'Workshop' }, { k: 'door', p: 12.5, w: 1.1, lock: 'pick', name: 'Manager' }]);
   k.wall(-6, -14, -6, -4, S); k.wall(1, -14, 1, -4, S);
@@ -168,7 +170,7 @@ function voltage(k, D) {
   const W = 0x6f9cc4, P = 0xd5dbe2, S = 0x8d93a6;
   k.floor(-22, -4, 22, 14, 'tile', 0xdfe3ea); k.floor(-22, -20, 22, -4, 'concrete', 0x85868f); k.roof(-22, -20, 22, 14);
   k.wall(-22, 14, 22, 14, W, [{ k: 'win', p: 8, w: 9 }, { k: 'gap', p: 22, w: 3.4 }, { k: 'win', p: 36, w: 9 }]);
-  k.wall(-22, -20, -22, 14, W); k.wall(22, -20, 22, 14, W); k.wall(-22, -20, 22, -20, W, [{ k: 'door', p: 9, w: 1.3, lock: 'pick', name: 'Dock door' }]);
+  k.wall(-22, -20, -22, 14, W); k.wall(22, -20, 22, 14, W); k.wall(-22, -20, 22, -20, W, [{ k: 'door', p: 9, w: 1.3, lock: 'pick', name: 'Dock door' }]); k.backLight(-13, -20);
   k.wall(-22, -4, 22, -4, P, [{ k: 'door', p: 4, w: 1.2, name: 'Stockroom' }, { k: 'door', p: 22, w: 1.6, name: 'Stockroom' }, { k: 'door', p: 40, w: 1.1, lock: 'pick', name: 'Offices' }]);
   k.wall(6, -20, 6, -4, S, [{ k: 'gap', p: 14, w: 2 }]); k.wall(6, -8, 22, -8, S, [{ k: 'door', p: 4, w: 1.3, lock: 'card', name: 'High-value cage' }, { k: 'door', p: 12, w: 1.1, lock: 'pick', name: 'Manager' }]);
   k.wall(14, -20, 14, -8, S); k.wall(14, -14, 22, -14, S, [{ k: 'door', p: 4, w: 1.1, lock: 'pick', name: 'Security' }]);
@@ -201,7 +203,7 @@ function ledger(k, D) {
   const W = 0xcfc6b4, P = 0xb7c4c0, S = 0x8d93a6;
   k.floor(-18, -1, 18, 12, 'tile', 0xdcd3c4); k.floor(-18, -16, 18, -1, 'tile', 0xa3a6b2); k.floor(-6, 5, 6, 11.5, 'carpet', 0x2f5548); k.floor(0, -16, 12, -7, 'concrete', 0x7f828d); k.roof(-18, -16, 18, 12, 0xc4c0b8);
   k.wall(-18, 12, 18, 12, W, [{ k: 'win', p: 7, w: 7 }, { k: 'gap', p: 18, w: 2.6 }, { k: 'win', p: 29, w: 7 }]); k.wall(-18, -16, -18, 12, W); k.wall(18, -16, 18, 12, W);
-  k.wall(-18, -16, 18, -16, W, [{ k: 'door', p: 33, w: 1.2, lock: 'pick', name: 'Rear exit' }]);
+  k.wall(-18, -16, 18, -16, W, [{ k: 'door', p: 33, w: 1.2, lock: 'pick', name: 'Rear exit' }]); k.backLight(15, -16);
   k.wall(-18, -1, 18, -1, P, [{ k: 'door', p: 3, w: 1.1, lock: 'pick', name: 'Staff hall' }, { k: 'door', p: 33, w: 1.1, lock: 'card', name: 'Cash room' }]);
   k.wall(-18, -4, 0, -4, S, [{ k: 'door', p: 5, w: 1.1, lock: 'pick', name: 'Manager' }, { k: 'door', p: 14, w: 1.1, lock: 'pick', name: 'Security' }]); k.wall(-8, -16, -8, -4, S); k.wall(0, -16, 0, -4, S); k.wall(-8, -10, 0, -10, S, [{ k: 'door', p: 4, w: 1.1, name: 'Break room' }]);
   k.wall(0, -7, 12, -7, 0x59606e, [{ k: 'door', p: 6, w: 1.6, lock: 'time', name: 'Bank vault' }]); k.wall(12, -16, 12, -1, S, [{ k: 'door', p: 11.5, w: 1.1, name: 'Cash room' }]);

@@ -101,10 +101,10 @@ export const inTree = (b, has) => has.reduce((a, k) => a + (NODE[k].b === b ? NO
 export const canLearn = (id, has) => { const n = NODE[id]; return !has.includes(id) && inTree(n.b, has) >= n.need && (!n.base || has.includes(n.base)); };
 
 export const DIFFS = [
-  { id: 0, name: 'Quiet Tuesday', detect: 0.65, guards: 0, radios: 4, pay: 1, police: 50, cops: 4, aim: 0.6, call: 5 },
-  { id: 1, name: 'Payday Friday', detect: 1, guards: 0, radios: 4, pay: 1.35, police: 40, cops: 6, aim: 0.85, call: 4 },
-  { id: 2, name: 'Holiday Rush', detect: 1.3, guards: 1, radios: 4, pay: 1.8, police: 30, cops: 8, aim: 1.05, call: 3.2 },
-  { id: 3, name: 'Black Friday', detect: 1.65, guards: 2, radios: 4, pay: 2.6, police: 22, cops: 10, aim: 1.3, call: 2.5 },
+  { id: 0, name: 'Quiet Tuesday', detect: 0.65, guards: 0, radios: 6, pay: 1, police: 50, cops: 4, aim: 0.6, call: 7 },
+  { id: 1, name: 'Payday Friday', detect: 1, guards: 0, radios: 6, pay: 1.35, police: 40, cops: 6, aim: 0.85, call: 6 },
+  { id: 2, name: 'Holiday Rush', detect: 1.3, guards: 1, radios: 6, pay: 1.8, police: 30, cops: 8, aim: 1.05, call: 5 },
+  { id: 3, name: 'Black Friday', detect: 1.65, guards: 2, radios: 6, pay: 2.6, police: 22, cops: 10, aim: 1.3, call: 4 },
 ];
 
 export const KEYS = { fwd: ['Move forward', 'KeyW'], back: ['Move back', 'KeyS'], left: ['Move left', 'KeyA'], right: ['Move right', 'KeyD'], sprint: ['Sprint', 'ShiftLeft'], crouch: ['Crouch', 'ControlLeft'], jump: ['Jump', 'Space'], use: ['Interact, shout, mark', 'KeyF'], gear: ['Mask, equipment, throw bag', 'KeyG'], aim: ['Scope', 'KeyE'], lean: ['Lean (left, or right with D)', 'KeyQ'], swap: ['Switch weapon', 'KeyC'], prim: ['Main weapon', 'Digit1'], sec: ['Sidearm', 'Digit2'], blade: ['Melee weapon', 'Digit3'], quick: ['Quick melee', 'KeyV'], thr: ['Throwable', 'KeyT'], reload: ['Reload', 'KeyR'], show: ['Show off weapon', 'KeyH'], menu: ['Heist menu', 'Tab'] };

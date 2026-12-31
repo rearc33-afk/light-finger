@@ -5,9 +5,15 @@ import { clamp, dist, yawTo, angDiff, rng, segBox } from './util.js';
 
 export const F = { MASK: 1, CROUCH: 2, SPRINT: 4, ILLICIT: 8, BAG: 16, DOWN: 32, ARMED: 64, MOVE: 128, BODY: 256, STILL: 512 };
 export const ST = { IDLE: 0, LOOK: 1, CALL: 2, FIGHT: 3, DOWN: 4, KNEEL: 5, TIED: 6, FLEE: 7, SLEEP: 8, GONE: 9 };
-export const LAW = new Set(['cop', 'heavy', 'shield', 'taser', 'sniper']);
+export const LAW = new Set(['cop', 'heavy', 'shield', 'taser', 'sniper', 'breacher', 'striker', 'jugger']);
 const armed = (n) => n.type === 'guard' || LAW.has(n.type);
-const HP = { guard: 80, cop: 100, heavy: 270, shield: 130, taser: 170, sniper: 70, civ: 60, clerk: 60 };
+const HP = { guard: 80, cop: 100, heavy: 270, shield: 130, taser: 170, sniper: 70, breacher: 160, striker: 190, jugger: 750, civ: 60, clerk: 60 };
+
+// How the police shoot: shots in a burst, damage of each, rest between bursts. Shotguns hurt most up close.
+const ARMS = { cop: [4, 7, 0.9], shield: [2, 10, 0.9], taser: [2, 10, 0.9], guard: [2, 7, 0.9], heavy: [1, 30, 1, 1], breacher: [1, 36, 0.9, 1], striker: [6, 11, 1.1], jugger: [1, 48, 1.3, 1] };
+export const SHOTGUNS = new Set(Object.keys(ARMS).filter((k) => ARMS[k][3]));
+// How fast people and cameras notice you before the alarm. Lower is easier.
+const EYES = 0.5, LENS = 0.32;
 
 export class Sim {
   constructor(g) {
@@ -109,22 +115,22 @@ export class Sim {
   alarm(why) { const g = this.g; if (g.alarm) return; const held = this.any('hostage') ? Math.min(30, 6 * [...g.npcs.values()].filter((n) => n.st === ST.TIED).length) : 0; this.policeT = g.diff.police + (g.assets.includes('slow') ? 30 : 0) + held; g.emit({ e: 'alarm', why, t: this.policeT }); for (const n of g.npcs.values()) { if (n.type === 'guard' && n.st < ST.DOWN) { n.st = ST.FIGHT; n.pth = null; } else if (!armed(n) && n.st < ST.DOWN) { n.st = ST.FLEE; n.timer = 99; n.pth = null; } n.radio = 0; } }
 
   notice(n, dt) { // Fill or drain this person's awareness of each player.
-    const g = this.g, guard = n.type === 'guard', range = (guard ? 17 : 11) * (g.lightsOff ? 0.6 : 1), cos = guard ? 0.5 : 0.42; let top = 0, who = null;
+    const g = this.g, guard = n.type === 'guard', range = (guard ? 14 : 9) * (g.lightsOff ? 0.6 : 1), cos = guard ? 0.5 : 0.42; let top = 0, who = null;
     for (const p of g.players.values()) {
       let v = n.see[p.id] || 0; const off = this.offence(p);
       const d = off > 0 && !(p.fl & F.DOWN) ? this.canSee(n.x, 1.62, n.z, n.yaw, range, cos, p) : 0;
-      if (d) { v += dt * off * g.diff.detect * (0.85 + (p.risk || 3) / 110) * (0.3 + 1.7 * (1 - d / range)) * (guard ? 1 : 0.75) * (p.fl & F.CROUCH ? 0.75 * this.two(p, 'lowprofile', 0.85, 0.7) : 1) * (this.heat > 50 ? 1.25 : 1); if (v > 0.4) n.last = { x: p.x, z: p.z }; } else v -= dt * 0.22;
+      if (d) { v += EYES * dt * off * g.diff.detect * (0.85 + (p.risk || 3) / 110) * (0.3 + 1.7 * (1 - d / range)) * (guard ? 1 : 0.75) * (p.fl & F.CROUCH ? 0.75 * this.two(p, 'lowprofile', 0.85, 0.7) : 1) * (this.heat > 50 ? 1.25 : 1); if (v > 0.4) n.last = { x: p.x, z: p.z }; } else v -= dt * 0.35;
       n.see[p.id] = v = clamp(v, 0, 1); if (v > top) { top = v; who = p; }
     }
     n.al = top; n.tgt = who?.id; if (!who) return;
     if (top >= 1) {
       if (who.fl & (F.MASK | F.BAG | F.BODY)) { guard ? this.startCall(n, 'Security spotted a robber') : this.panic(n); }
-      else { n.see[who.id] = 0; this.strike(who, n, guard ? 34 : 22, who.fl & F.ILLICIT ? 'Hey! Put that back!' : 'You can\'t be in here!'); if (guard) this.investigate(n, who.x, who.z); }
+      else { n.see[who.id] = 0; this.strike(who, n, guard ? 24 : 15, who.fl & F.ILLICIT ? 'Hey! Put that back!' : 'You can\'t be in here!'); if (guard) this.investigate(n, who.x, who.z); }
     } else if (top > 0.45 && n.st === ST.IDLE && guard) this.investigate(n, who.x, who.z, 'What\'s that?');
     else if (top > 0.45 && !guard && n.st === ST.IDLE) { n.wait = 1; this.turn(n, yawTo(n.x, n.z, who.x, who.z), dt); }
   }
   bodies(n) { // Finding someone knocked out is as bad as seeing the robbery.
-    for (const b of this.g.npcs.values()) { if ((b.st !== ST.DOWN && b.st !== ST.TIED && b.st !== ST.SLEEP) || b.by || b.bagged || b.id === n.id || dist(b, n) > 9) continue; const dx = b.x - n.x, dz = b.z - n.z, d = Math.hypot(dx, dz) || 1; if ((-Math.sin(n.yaw) * dx - Math.cos(n.yaw) * dz) / d > 0.45 && this.clearLine(n.x, 1.6, n.z, b.x, 0.3, b.z)) { n.type === 'guard' ? this.startCall(n, 'A body was found') : this.panic(n); return; } }
+    for (const b of this.g.npcs.values()) { if ((b.st !== ST.DOWN && b.st !== ST.TIED && b.st !== ST.SLEEP) || b.by || b.bagged || b.id === n.id || dist(b, n) > 7) continue; const dx = b.x - n.x, dz = b.z - n.z, d = Math.hypot(dx, dz) || 1; if ((-Math.sin(n.yaw) * dx - Math.cos(n.yaw) * dz) / d > 0.45 && this.clearLine(n.x, 1.6, n.z, b.x, 0.3, b.z)) { n.type === 'guard' ? this.startCall(n, 'A body was found') : this.panic(n); return; } }
   }
   turn(n, yaw, dt, k = 6) { n.yaw += angDiff(n.yaw, yaw) * (1 - Math.exp(-k * dt)); }
   go(n, x, z) { n.pth = this.nav.path(n.x, n.z, x, z); n.goal = { x, z }; return n.pth; }
@@ -172,37 +178,41 @@ export class Sim {
   fight(n, dt) {
     const g = this.g; let t = null, bd = 1e9; for (const p of g.players.values()) { if (p.fl & F.DOWN) continue; const d = dist(p, n); if (d < bd) { bd = d; t = p; } } if (!t) return; n.tgt = t.id; n.al = 1;
     if ((this.crowdT -= dt) <= 0) { this.crowdT = 1; this.nav.busy.fill(0); for (const o of g.npcs.values()) if (o.st === ST.FIGHT && o.pth) this.nav.crowd(o.pth); }
-    const top = t.y + (t.fl & F.CROUCH ? 0.9 : 1.45), sniper = n.type === 'sniper', reach = sniper ? 75 : 26, see = bd < reach && this.clearLine(n.x, 1.5, n.z, t.x, top, t.z), rush = n.type === 'shield' || n.type === 'taser' || n.type === 'heavy', run = { heavy: 2.1, shield: 2.6, sniper: 3.2 }[n.type] || 3.6;
+    const top = t.y + (t.fl & F.CROUCH ? 0.9 : 1.45), sniper = n.type === 'sniper', reach = sniper ? 75 : 26, see = bd < reach && this.clearLine(n.x, 1.5, n.z, t.x, top, t.z), rush = ['shield', 'taser', 'heavy', 'breacher', 'jugger'].includes(n.type), run = { heavy: 2.1, shield: 2.6, sniper: 3.2, breacher: 4, jugger: 1.9 }[n.type] || 3.6;
     if (sniper) return this.snipe(n, t, see, dt); if (see) { n.last = { x: t.x, z: t.z }; n.lost = 0; } else n.lost = (n.lost || 0) + dt;
     if ((n.thinkT -= dt) <= 0 || (!n.pth && !see)) { // Plan: rushers close in, the others take separate firing spots and come from different sides.
-      n.thinkT = see ? 1.6 + this.r() * 1.2 : 1 + this.r() * 0.5; const [near, far] = n.type === 'shield' ? [2.5, 4.5] : n.type === 'taser' ? [4, 6.5] : n.type === 'heavy' ? [4, 7] : [6, 11]; const ok = n.post && see && bd < far + 2 && bd > near - 2; if (!ok || this.r() < 0.35) { n.post = this.spot(n, t, near, far) || { x: t.x, z: t.z }; n.pth = this.nav.path(n.x, n.z, n.post.x, n.post.z, true); n.goal = n.post; } }
+      n.thinkT = see ? 1.6 + this.r() * 1.2 : 1 + this.r() * 0.5; const [near, far] = n.type === 'shield' ? [2.5, 4.5] : n.type === 'taser' ? [4, 6.5] : n.type === 'heavy' || n.type === 'jugger' ? [4, 7] : n.type === 'breacher' ? [2.5, 5] : [6, 11]; const ok = n.post && see && bd < far + 2 && bd > near - 2; if (!ok || this.r() < 0.35) { n.post = this.spot(n, t, near, far) || { x: t.x, z: t.z }; n.pth = this.nav.path(n.x, n.z, n.post.x, n.post.z, true); n.goal = n.post; } }
     const at = this.walk(n, see ? run * (rush ? 0.85 : 0.72) : run, dt, !see); if (at) n.pth = null; if (see) this.turn(n, yawTo(n.x, n.z, t.x, t.z), dt, 9);
     if (!see) { n.shotT = Math.max(n.shotT, 0.35); n.zap = 0; return; }
     if (n.type === 'taser' && bd < 8 && (n.zapT = (n.zapT || 0) - dt) <= 0) { n.zap = (n.zap || 0) + dt; if (n.zap > 0.7) { n.zap = 0; n.zapT = 8; g.emit({ e: 'taze', id: n.id, pid: t.id }); } return; }
-    if ((n.shotT -= dt) <= 0) { if (n.burst <= 0) n.burst = n.type === 'cop' ? 4 : n.type === 'heavy' ? 1 : 2; n.burst--; n.shotT = n.burst > 0 ? 0.13 : 0.9 + this.r() * 0.9; const hit = this.r() < 0.44 * g.diff.aim * (1 - bd / 34) * (t.fl & F.MOVE ? 0.65 : 1) * (t.fl & F.CROUCH ? 0.8 : 1) * (g.lightsOff ? 0.6 : 1); g.emit({ e: 'nshot', id: n.id, pid: t.id, hit: hit ? 1 : 0, dmg: hit ? Math.round((n.type === 'heavy' ? 22 : 7) * (0.8 + this.r() * 0.4)) : 0 }); }
+    if ((n.shotT -= dt) <= 0) { const [size, pow, rest, sg] = ARMS[n.type] || ARMS.cop; if (n.burst <= 0) n.burst = size; n.burst--; n.shotT = n.burst > 0 ? 0.13 : rest + this.r() * 0.9; const hit = this.r() < 0.44 * g.diff.aim * (1 - bd / 34) * (sg && bd < 7 ? 1.3 : 1) * (t.fl & F.MOVE ? 0.65 : 1) * (t.fl & F.CROUCH ? 0.8 : 1) * (g.lightsOff ? 0.6 : 1); g.emit({ e: 'nshot', id: n.id, pid: t.id, hit: hit ? 1 : 0, dmg: hit ? Math.round(pow * (sg ? clamp(1.2 - bd / 18, 0.3, 1) : 1) * (0.8 + this.r() * 0.4)) : 0 }); }
   }
   // Snipers hang back outside and need a moment to aim. Their laser gives them away.
   snipe(n, t, see, dt) {
     if (n.thinkT > -90) { n.thinkT -= dt; } if (!see) { n.aimT = 0; n.sp = 0; if (n.pth) { this.walk(n, 3, dt); return; } if (n.thinkT <= 0) { n.thinkT = 2.5; const q = this.spot(n, t, 16, 30); if (q) this.go(n, q.x, q.z); } return; }
-    n.pth = null; this.turn(n, yawTo(n.x, n.z, t.x, t.z), dt, 6); n.aimT = (n.aimT || 0) + dt; if (n.aimT < 2.2) return; n.aimT = -1.4; const hit = this.r() < (t.fl & F.MOVE ? 0.4 : 0.85) * Math.min(1, this.g.diff.aim + 0.1); this.g.emit({ e: 'nshot', id: n.id, pid: t.id, hit: hit ? 1 : 0, dmg: hit ? 38 : 0 });
+    n.pth = null; this.turn(n, yawTo(n.x, n.z, t.x, t.z), dt, 6); n.aimT = (n.aimT || 0) + dt; if (n.aimT < 2.2) return; n.aimT = -1.4; const hit = this.r() < (t.fl & F.MOVE ? 0.4 : 0.85) * Math.min(1, this.g.diff.aim + 0.1); this.g.emit({ e: 'nshot', id: n.id, pid: t.id, hit: hit ? 1 : 0, dmg: hit ? 46 : 0 });
   }
   cameras(dt) {
     const g = this.g; for (const c of g.map.cams) {
-      c.al ??= 0; c.see ??= {}; if (c.dead || g.camsOff) { c.al = 0; c.see = {}; continue; } const yaw = c.yaw + Math.sin(g.time * 0.45 + c.phase) * c.sweep; let top = 0, who = null;
-      for (const p of g.players.values()) { let v = c.see[p.id] || 0; const off = this.offence(p), d = off ? this.canSee(c.x, c.y, c.z, yaw, 14, 0.8, p) : 0; v += d ? dt * off * g.diff.detect * (0.85 + (p.risk || 3) / 110) * (0.25 + 0.9 * (1 - d / 14)) * (p.fl & F.CROUCH ? this.two(p, 'lowprofile', 0.85, 0.7) : 1) : -dt * 0.25; c.see[p.id] = v = clamp(v, 0, 1); if (v > top) { top = v; who = p; } }
-      for (const b of g.npcs.values()) if (b.st === ST.DOWN && !b.by && !b.bagged && Math.hypot(b.x - c.x, b.z - c.z) < 12) { const dx = b.x - c.x, dz = b.z - c.z, d = Math.hypot(dx, dz) || 1; if ((-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d > 0.8 && this.clearLine(c.x, c.y, c.z, b.x, 0.3, b.z)) { c.body = (c.body || 0) + dt * 0.35; top = Math.max(top, c.body); if (c.body >= 1) return this.alarm('A camera caught a body on the floor'); } }
-      c.al = top; c.tgt = who?.id; if (who && top >= 1) { if (who.fl & (F.MASK | F.BAG | F.BODY)) return this.alarm('A camera caught you on tape'); c.see[who.id] = 0; this.strike(who, null, 28); this.say('Camera operator: someone check that customer.', 'warn'); }
+      c.al ??= 0; c.see ??= {}; if (c.dead || g.camsOff) { c.al = 0; c.see = {}; c.call = 0; continue; } const yaw = c.yaw + Math.sin(g.time * 0.45 + c.phase) * c.sweep; let top = 0, who = null;
+      for (const p of g.players.values()) { let v = c.see[p.id] || 0; const off = this.offence(p), d = off ? this.canSee(c.x, c.y, c.z, yaw, 13, 0.8, p) : 0; v += d ? LENS * dt * off * g.diff.detect * (0.85 + (p.risk || 3) / 110) * (0.25 + 0.9 * (1 - d / 13)) * (p.fl & F.CROUCH ? this.two(p, 'lowprofile', 0.85, 0.7) : 1) : -dt * 0.35; c.see[p.id] = v = clamp(v, 0, 1); if (v > top) { top = v; who = p; } }
+      for (const b of g.npcs.values()) if (b.st === ST.DOWN && !b.by && !b.bagged && Math.hypot(b.x - c.x, b.z - c.z) < 12) { const dx = b.x - c.x, dz = b.z - c.z, d = Math.hypot(dx, dz) || 1; if ((-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d > 0.8 && this.clearLine(c.x, c.y, c.z, b.x, 0.3, b.z)) { c.body = (c.body || 0) + dt * 0.14; top = Math.max(top, c.body); if (c.body >= 1) return this.alarm('A camera caught a body on the floor'); } }
+      c.al = top; c.tgt = who?.id; if (who && top >= 1) { if (who.fl & (F.MASK | F.BAG | F.BODY)) { if (!(c.call > 0)) { c.call = (g.diff.call + 1) * this.slowCall(); this.say('The camera operator is calling it in. Get out of sight or break the camera!', 'bad'); } } else { c.see[who.id] = 0; this.strike(who, null, 17); this.say('Camera operator: someone check that customer.', 'warn'); } }
+      // A robber on camera is not an instant alarm: the operator needs time to call, and gives up when they lose sight of everyone.
+      if (c.call > 0) { if (top < 0.6) { c.call = 0; this.say('The camera operator lost you.', 'good'); } else if (!g.ecm && (c.call -= dt) <= 0) return this.alarm('A camera caught you on tape'); }
     }
   }
   // After the countdown: assault, lull, assault... each wave a little bigger.
   police(dt) {
     const g = this.g; if (this.policeT > 0) { this.policeT -= dt; if (this.policeT > 0) return; } if ((this.phaseT -= dt) <= 0) { if (this.phase === 1) { this.phase = 2; this.phaseT = 22; this.say('They are pulling back. Move the bags now!', 'good'); } else { this.phase = 1; this.wave++; this.phaseT = 40 + this.wave * 5; this.say(`Police assault, wave ${this.wave}.`, 'bad'); g.emit({ e: 'snd', s: 'siren', x: g.map.zone.x, z: g.map.zone.z }); } }
-    if (this.phase !== 1 || (this.spawnT -= dt) > 0) return; this.spawnT = Math.max(1.6, 3.4 - this.wave * 0.3);
-    let live = 0; for (const n of g.npcs.values()) if (LAW.has(n.type) && n.st === ST.FIGHT) live++; const has = (k) => [...g.npcs.values()].some((n) => n.type === k && n.st === ST.FIGHT), cap = g.diff.cops + (g.players.size - 1) * 2 + Math.min(4, this.wave - 1); this.waveN++;
-    // From the second wave on, one taser and one sniper can join on top of a full squad.
-    let type = this.waveN % 5 === 0 && this.wave > 1 ? 'heavy' : this.waveN > 5 && this.waveN % 4 === 0 ? 'shield' : 'cop'; if (this.wave > 1 && this.waveN % 3 === 0) { if (!has('taser')) type = 'taser'; else if (!has('sniper')) type = 'sniper'; } if (live >= (type === 'taser' || type === 'sniper' ? cap + 2 : cap)) return;
+    if (this.phase !== 1 || (this.spawnT -= dt) > 0) return; this.spawnT = Math.max(0.8, 1.7 - this.wave * 0.15);
+    const up = {}; let live = 0; for (const n of g.npcs.values()) if (LAW.has(n.type) && n.st === ST.FIGHT) { live++; up[n.type] = (up[n.type] || 0) + 1; }
+    const cap = 2 * (g.diff.cops + (g.players.size - 1) * 2 + Math.min(4, this.wave - 1)); if (live >= cap) return; this.waveN++;
+    // Special units: about a quarter of the first wave, up to more than half later. Each kind has its own limit, and the toughest come last.
+    const w = this.wave, max = { heavy: 2 + w, breacher: 2 + w, shield: 1 + w, striker: w > 1 ? 1 + w : 0, taser: w > 1 ? 2 : 0, sniper: w > 1 ? 2 : 0, jugger: w > 2 ? (w > 4 ? 2 : 1) : 0 }; let type = 'cop';
+    if (this.r() < Math.min(0.6, 0.12 + 0.14 * w)) { const can = Object.keys(max).filter((k) => (up[k] || 0) < max[k] && (k !== 'jugger' || this.t - (this.jugT ?? -99) > 25)); if (can.length) type = can[Math.floor(this.r() * can.length)]; } if (type === 'jugger') { this.jugT = this.t; this.say('Juggernaut! Armored, with a shotgun. Aim for the head.', 'bad'); }
     const s = g.map.copSpawns[Math.floor(this.r() * g.map.copSpawns.length)], id = g.nextNpc++; g.emit({ e: 'npcnew', id, type, x: s[0] + this.r(), z: s[1] + this.r() }); this.init(g.npcs.get(id));
-    const old = [...g.npcs.values()].filter((n) => n.st === ST.DOWN && !n.by && LAW.has(n.type)); if (old.length > 8) g.emit({ e: 'npcdel', id: old[0].id });
+    const old = [...g.npcs.values()].filter((n) => n.st === ST.DOWN && !n.by && LAW.has(n.type)); if (old.length > 12) g.emit({ e: 'npcdel', id: old[0].id });
   }
   doors() {
     const g = this.g; for (const d of g.map.inter) {
@@ -253,10 +263,10 @@ export class Sim {
       case 'tie': if (n && near(n) && n.st === ST.KNEEL) { n.st = ST.TIED; } break;
       case 'bodybag': if (n && !n.by && !n.bagged && masked && near(n) && n.st === ST.DOWN && !n.radio) g.emit({ e: 'bagged', id: n.id }); break;
       case 'trade': { const q = [...g.players.values()].find((o) => o.held); if (n && near(n) && n.st === ST.TIED && !n.by && q && this.phase === 2) { n.st = ST.FLEE; n.ran = false; n.timer = 99; g.emit({ e: 'freed', pid: q.id }); } break; }
-      case 'melee': if (n && near(n, 3.6) && n.st < ST.DOWN || n && near(n, 3.6) && n.st === ST.FLEE) { const front = Math.abs(angDiff(n.yaw, yawTo(n.x, n.z, p.x, p.z))) < 1.2; if (n.type === 'heavy' || n.type === 'taser' || (n.st === ST.FIGHT && front)) this.hurt(n, clamp(+a.dmg || 45, 0, 120), p); else this.knock(n); } break;
+      case 'melee': if (n && near(n, 3.6) && n.st < ST.DOWN || n && near(n, 3.6) && n.st === ST.FLEE) { const front = Math.abs(angDiff(n.yaw, yawTo(n.x, n.z, p.x, p.z))) < 1.2; if (['heavy', 'taser', 'striker', 'jugger'].includes(n.type) || (n.st === ST.FIGHT && front)) this.hurt(n, clamp(+a.dmg || 45, 0, 120), p); else this.knock(n); } break;
       case 'smash': if (it && it.type === 'case' && !it.taken && !it.smash && masked && near(it, 30)) { g.emit({ e: 'smash', id: it.id }); this.noise(it.x, it.z, 13); } break;
       case 'camdead': { const c = g.map.cams[a.id]; if (c && !c.dead && masked) { g.emit({ e: 'camdead', id: a.id }); this.noise(c.x, c.z, 11); } break; }
-      case 'hit': if (n && masked && n.st !== ST.DOWN && n.st !== ST.GONE) { if (a.dart) { if (!LAW.has(n.type)) this.knock(n, true); } else { const face = n.type === 'shield' && !a.head && Math.abs(angDiff(n.yaw, yawTo(n.x, n.z, p.x, p.z))) < 0.9; this.hurt(n, clamp(+a.dmg || 0, 0, 900) * (face ? 0.12 : 1), p); } } break;
+      case 'hit': if (n && masked && n.st !== ST.DOWN && n.st !== ST.GONE) { if (a.dart) { if (!LAW.has(n.type)) this.knock(n, true); } else { const face = n.type === 'shield' && !a.head && Math.abs(angDiff(n.yaw, yawTo(n.x, n.z, p.x, p.z))) < 0.9; this.hurt(n, clamp(+a.dmg || 0, 0, 900) * (face ? 0.12 : n.type === 'jugger' && !a.head ? 0.6 : 1), p); } } break;
       case 'shot': g.emit({ e: 'pshot', pid, s: a.s ? 1 : 0, tx: +a.x || 0, ty: +a.y || 0, tz: +a.z || 0 }); this.noise(p.x, p.z, a.s ? 4 : 45, !a.s); break;
       case 'shout': { if (!masked) return; const far = this.perk(p, 'halt') ? 13.5 : 9; for (const q of g.npcs.values()) if ((armed(q) ? q.type === 'guard' && q.st < ST.CALL && this.perk(p, 'halt+') && dist(q, p) < 7 : q.st < ST.CALL || q.st === ST.FLEE || q.st === ST.KNEEL) && dist(q, p) < far && this.clearLine(p.x, 1.6, p.z, q.x, 1.4, q.z)) { q.st = ST.KNEEL; q.pth = null; q.ran = false; q.timer = this.perk(p, 'cuffs+') ? 44 : 22; q.al = 0; } g.emit({ e: 'shout', pid }); this.noise(p.x, p.z, 7); break; }
       case 'coin': if (Number.isFinite(a.x) && Number.isFinite(a.z)) { g.emit({ e: 'coin', x: a.x, z: a.z, fx: p.x, fz: p.z }); this.noise(a.x, a.z, 11); } break;
